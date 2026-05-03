@@ -1,0 +1,16 @@
+name: maxent-portfolio
+channels:
+  - pytorch
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - numpy>=1.26,<2.0
+  - pandas>=2.1,<2.3
+  - pyyaml>=6.0
+  - gymnasium>=0.29,<1.1
+  - pytorch>=2.2,<2.4
+  - tensorboard>=2.16,<2.19
+  - pytest>=7.1
+  - pip:
+      - yfinance>=0.2.41,<0.2.54

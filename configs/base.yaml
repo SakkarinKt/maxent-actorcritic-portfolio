@@ -1,0 +1,51 @@
+experiment:
+  name: base
+  output_dir: runs
+  seed: 7
+
+data:
+  provider: synthetic
+  cache_dir: data/cache
+  start_date: "2018-01-01"
+  end_date: "2024-12-31"
+  tickers: ["SPY", "QQQ", "TLT", "GLD"]
+  train_ratio: 0.7
+  val_ratio: 0.15
+  feature_columns: ["return_1d", "return_5d", "volatility_20d", "momentum_20d"]
+  synthetic:
+    periods: 1500
+    annual_drift: [0.10, 0.14, 0.04, 0.07]
+    annual_volatility: [0.18, 0.24, 0.10, 0.15]
+    start_price: 100.0
+
+environment:
+  window_size: 20
+  transaction_cost: 0.001
+  risk_penalty: 0.0
+  initial_cash: 1.0
+
+agent:
+  hidden_dim: 128
+  gamma: 0.99
+  tau: 0.005
+  actor_lr: 0.0003
+  critic_lr: 0.0003
+  alpha_lr: 0.0003
+  batch_size: 64
+  replay_size: 100000
+  warmup_steps: 256
+  updates_per_step: 1
+  entropy_tuning: true
+  alpha: 0.2
+  target_entropy_scale: 1.0
+
+training:
+  episodes: 5
+  max_steps_per_episode: 512
+  eval_every: 1
+  checkpoint_every: 1
+  device: "cpu"
+  tensorboard: false
+
+benchmarks:
+  periodic_rebalance_frequency: 5

@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maxent-actorcritic-portfolio"
+version = "0.1.0"
+description = "Research MVP for maximum-entropy actor-critic portfolio allocation."
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+authors = [{ name = "Codex" }]
+dependencies = [
+  "numpy>=1.26,<2.0",
+  "pandas>=2.1,<2.3",
+  "PyYAML>=6.0",
+  "yfinance>=0.2.41,<0.2.54",
+  "gymnasium>=0.29,<1.1",
+  "torch>=2.2,<2.4",
+  "tensorboard>=2.16,<2.19",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=7.1",
+]
+
+[project.scripts]
+train = "maxent_portfolio.cli:train_main"
+evaluate = "maxent_portfolio.cli:evaluate_main"
+sweep = "maxent_portfolio.cli:sweep_main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

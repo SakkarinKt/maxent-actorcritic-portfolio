@@ -1,0 +1,26 @@
+ablations:
+  - name: entropy_off
+    overrides:
+      agent:
+        entropy_tuning: false
+        alpha: 0.0
+  - name: low_transaction_cost
+    overrides:
+      environment:
+        transaction_cost: 0.0001
+  - name: high_transaction_cost
+    overrides:
+      environment:
+        transaction_cost: 0.005
+  - name: risk_penalty_on
+    overrides:
+      environment:
+        risk_penalty: 0.05
+  - name: short_window
+    overrides:
+      environment:
+        window_size: 10
+  - name: long_window
+    overrides:
+      environment:
+        window_size: 40
