@@ -15,6 +15,8 @@ This repository is a research-focused reinforcement learning project for long-on
 configs/
   base.yaml
   ablations.yaml
+  csv.yaml
+  yahoo.yaml
 src/maxent_portfolio/
   cli.py
   config.py
@@ -33,10 +35,10 @@ tests/
 
 The environment is a daily-frequency Gymnasium-style portfolio task.
 
-- Assets: a fixed starter universe of Yahoo Finance tickers plus an explicit cash bucket.
+- Assets: a fixed starter universe of tickers plus an explicit cash bucket.
 - Observation: flattened rolling feature window plus current portfolio weights.
 - Action: target weights across all risky assets and cash. Actions are projected to the simplex with a softmax transform.
-- Reward: log portfolio growth after transaction costs, with an optional volatility-based risk penalty.
+- Reward: scaled log portfolio growth after transaction costs, with optional equal-weight excess-return mode and volatility penalty.
 - Constraints: long-only, no leverage, no shorting, no intraday execution.
 
 ## Model Summary
@@ -50,7 +52,7 @@ The baseline agent is a Soft Actor-Critic variant adapted to allocation weights.
 
 ## Data Pipeline
 
-The default setup now uses a synthetic daily market generator so the project trains reliably even when external market-data endpoints are flaky on the local machine.
+The default setup uses a synthetic daily market generator so the project trains reliably even when external market-data endpoints are flaky on the local machine.
 
 Default synthetic universe:
 
@@ -66,7 +68,22 @@ Feature engineering currently includes:
 - 20-day rolling volatility
 - 20-day momentum
 
-Data and processed splits are persisted under each run directory so repeated experiments can be traced and reproduced.
+Features are standardized using training-split statistics only, then reused for validation and test splits. Data and processed splits are persisted under each run directory so repeated experiments can be traced and reproduced.
+
+For real data without live Yahoo access, use the CSV provider. The simplest format is one wide CSV with a date column and one adjusted-close column per ticker:
+
+```csv
+Date,SPY,QQQ,TLT,GLD
+2020-01-02,300.27,216.16,137.01,143.95
+```
+
+Place it at `data/local/prices.csv`, edit `configs/csv.yaml` if your file path or column names differ, then run:
+
+```bash
+train --config configs/csv.yaml
+```
+
+The CSV provider also supports one file per ticker through `data.csv.files` in the config; each file should have `Date` and `Close` columns unless overridden.
 
 ## Training
 
@@ -77,7 +94,7 @@ Create the safer environment:
 ```bash
 conda env create -f environment.yml
 conda activate maxent-portfolio
-pip install -e .[dev]
+pip install -e '.[dev]'
 ```
 
 If you prefer `venv`, use a Python 3.11 interpreter and keep the pinned dependency set from `pyproject.toml`.
@@ -85,7 +102,7 @@ If you prefer `venv`, use a Python 3.11 interpreter and keep the pinned dependen
 Install dependencies first:
 
 ```bash
-python3 -m pip install -e .[dev]
+python3 -m pip install -e '.[dev]'
 ```
 
 Train one experiment with the safe offline config:
@@ -98,6 +115,12 @@ Try real Yahoo Finance data only when your network path is healthy:
 
 ```bash
 train --config configs/yahoo.yaml
+```
+
+Train from local downloaded prices:
+
+```bash
+train --config configs/csv.yaml
 ```
 
 This writes a run directory under `runs/` containing:
@@ -133,6 +156,7 @@ Reported metrics:
 - Sharpe ratio
 - Maximum drawdown
 - Average turnover
+
 
 ## Ablations
 
@@ -183,12 +207,13 @@ Use this structure in future reports or README updates once runs are complete:
 - Keep raw cached prices and processed splits under versioned run directories.
 - Run comparisons on the same data span and ticker universe.
 - Prefer the `maxent-portfolio` Conda environment from [`environment.yml`](/Users/whitesee/Documents/Side Project/maxent-actorcritic-portfolio/environment.yml) so Python and binary dependencies stay aligned.
+- Use `configs/csv.yaml` for reproducible real-data runs once you have downloaded adjusted close prices.
 
 ## Known Limitations
 
 - No leverage or shorting support in v1.
-- Yahoo Finance data quality and survivorship limitations apply.
+- Real-data quality, survivorship, corporate-action handling, and ticker-universe selection still matter; the CSV provider avoids live Yahoo failures but does not solve data quality.
 - The actor uses a simplex projection rather than a more specialized portfolio distribution.
 - Slippage, market impact, and realistic execution constraints are simplified.
-- The repo assumes CPU by default and requires `torch`, `gymnasium`, `tensorboard`, and `yfinance` to run the full pipeline.
-- Yahoo Finance access still depends on working outbound network and Yahoo endpoint availability; cached data avoids repeated fetches.
+- The repo assumes CPU by default; TensorBoard remains opt-in because it has been unstable on this local macOS runtime.
+- Yahoo Finance access still depends on working outbound network and Yahoo endpoint availability; prefer cached or CSV data for repeatable experiments.

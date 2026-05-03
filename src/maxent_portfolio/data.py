@@ -76,11 +76,15 @@ def prepare_dataset(config: Dict) -> DatasetBundle:
             cache_dir=data_cfg["cache_dir"],
         )
         close_prices = _extract_close_prices(prices_multi)
+    elif provider == "csv":
+        close_prices = load_csv_prices(data_cfg)
     else:
         raise ValueError(f"Unsupported data provider: {provider}")
 
     features, returns = engineer_features(close_prices)
     splits = split_index(features.index, data_cfg["train_ratio"], data_cfg["val_ratio"])
+    if data_cfg.get("normalize_features", True):
+        features = normalize_features(features, splits["train"])
     feature_columns = list(data_cfg["feature_columns"])
     return DatasetBundle(
         features=features,
@@ -108,6 +112,43 @@ def _extract_close_prices(prices_multi: pd.DataFrame) -> pd.DataFrame:
     return close_prices.astype(float)
 
 
+def load_csv_prices(data_cfg: Dict) -> pd.DataFrame:
+    csv_cfg = data_cfg.get("csv", {})
+    tickers = list(data_cfg["tickers"])
+    date_column = csv_cfg.get("date_column", "Date")
+    close_column = csv_cfg.get("close_column", "Close")
+
+    if "path" in csv_cfg:
+        frame = pd.read_csv(csv_cfg["path"], parse_dates=[date_column])
+        frame = frame.set_index(date_column).sort_index()
+        missing = [ticker for ticker in tickers if ticker not in frame.columns]
+        if missing:
+            raise ValueError(
+                "Wide CSV data must contain one close-price column per ticker. "
+                f"Missing columns: {missing}"
+            )
+        prices = frame[tickers]
+    elif "files" in csv_cfg:
+        price_frames = []
+        for ticker in tickers:
+            path = csv_cfg["files"].get(ticker)
+            if not path:
+                raise ValueError(f"Missing CSV file path for ticker {ticker}")
+            frame = pd.read_csv(path, parse_dates=[date_column])
+            if close_column not in frame.columns:
+                raise ValueError(f"CSV for {ticker} must contain close column '{close_column}'")
+            price_frames.append(frame.set_index(date_column)[close_column].rename(ticker))
+        prices = pd.concat(price_frames, axis=1).sort_index()
+    else:
+        raise ValueError("CSV provider requires either data.csv.path or data.csv.files")
+
+    prices = prices.loc[data_cfg["start_date"] : data_cfg["end_date"]]
+    prices = prices.replace([np.inf, -np.inf], np.nan).ffill().dropna()
+    if prices.empty:
+        raise ValueError("CSV price data is empty after date filtering and cleaning")
+    return prices.astype(float)
+
+
 def engineer_features(close_prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     returns = close_prices.pct_change().replace([np.inf, -np.inf], np.nan).fillna(0.0)
 
@@ -129,6 +170,13 @@ def engineer_features(close_prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
     features = pd.concat(feature_frames, axis=1).replace([np.inf, -np.inf], 0.0).fillna(0.0)
     valid_index = features.index[20:]
     return features.loc[valid_index], returns.loc[valid_index]
+
+
+def normalize_features(features: pd.DataFrame, train_index: pd.Index) -> pd.DataFrame:
+    train_features = features.loc[train_index]
+    mean = train_features.mean()
+    std = train_features.std().replace(0.0, 1.0).fillna(1.0)
+    return ((features - mean) / std).replace([np.inf, -np.inf], 0.0).fillna(0.0)
 
 
 def split_index(index: pd.Index, train_ratio: float, val_ratio: float) -> Dict[str, pd.Index]:

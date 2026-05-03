@@ -67,7 +67,9 @@ The baseline agent is a Soft Actor-Critic variant adapted to allocation weights.
 
 ## Data Pipeline
 
-The default setup downloads adjusted daily Yahoo Finance prices for:
+The default setup now uses a synthetic daily market generator so the project trains reliably even when external market-data endpoints are flaky on the local machine.
+
+Default synthetic universe:
 
 - `SPY`
 - `QQQ`
@@ -103,10 +105,16 @@ Install dependencies first:
 python3 -m pip install -e .[dev]
 ```
 
-Train one experiment:
+Train one experiment with the safe offline config:
 
 ```bash
 train --config configs/base.yaml
+```
+
+Try real Yahoo Finance data only when your network path is healthy:
+
+```bash
+train --config configs/yahoo.yaml
 ```
 
 This writes a run directory under `runs/` containing:
@@ -116,7 +124,9 @@ This writes a run directory under `runs/` containing:
 - `training_metrics.csv`
 - `results.json`
 - `checkpoints/*.pt`
-- `tensorboard/` logs when TensorBoard is installed
+- `tensorboard/` logs only when `training.tensorboard=true`
+
+If TensorBoard initialization is unstable on your machine, keep `training.tensorboard: false`. The main training loop, checkpoints, CSV metrics, and JSON summaries still work.
 
 ## Evaluation
 

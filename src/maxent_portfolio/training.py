@@ -114,27 +114,8 @@ def evaluate_saved_model(config: Dict, checkpoint_path: str | Path) -> Dict:
 
     dataset = prepare_dataset(config)
     test_env = make_env(dataset, config, split="test")
-    sac_config = SACConfig(
-        state_dim=test_env.observation_space.shape[0],
-        action_dim=test_env.action_space.shape[0],
-        hidden_dim=config["agent"]["hidden_dim"],
-        gamma=config["agent"]["gamma"],
-        tau=config["agent"]["tau"],
-        actor_lr=config["agent"]["actor_lr"],
-        critic_lr=config["agent"]["critic_lr"],
-        alpha_lr=config["agent"]["alpha_lr"],
-        alpha=config["agent"]["alpha"],
-        batch_size=config["agent"]["batch_size"],
-        replay_size=config["agent"]["replay_size"],
-        warmup_steps=config["agent"]["warmup_steps"],
-        updates_per_step=config["agent"]["updates_per_step"],
-        entropy_tuning=config["agent"]["entropy_tuning"],
-        target_entropy_scale=config["agent"]["target_entropy_scale"],
-        device=config["training"]["device"],
-    )
-    agent = SACAgent(sac_config, seed=seed)
-    agent.load(checkpoint_path)
-    return evaluate_agent(agent, test_env)
+    policy = NumpyActorPolicy.from_checkpoint(checkpoint_path)
+    return evaluate_agent(policy, test_env)
 
 
 def evaluate_agent(agent: SACAgent, env: PortfolioEnv) -> Dict[str, float]:
@@ -152,6 +133,43 @@ def evaluate_agent(agent: SACAgent, env: PortfolioEnv) -> Dict[str, float]:
     return compute_metrics(np.asarray(returns, dtype=np.float32), np.asarray(turnover, dtype=np.float32))
 
 
+class NumpyActorPolicy:
+    def __init__(self, actor_state: Dict[str, np.ndarray]) -> None:
+        self.actor_state = actor_state
+
+    @classmethod
+    def from_checkpoint(cls, checkpoint_path: str | Path) -> "NumpyActorPolicy":
+        import torch
+
+        payload = torch.load(checkpoint_path, map_location="cpu")
+        actor_state = {
+            key: value.detach().cpu().numpy().astype(np.float32)
+            for key, value in payload["actor"].items()
+        }
+        return cls(actor_state)
+
+    def act(self, state: np.ndarray, deterministic: bool = True) -> np.ndarray:
+        hidden = self._linear(state.astype(np.float32), "backbone.model.0")
+        hidden = np.maximum(hidden, 0.0)
+        hidden = self._linear(hidden, "backbone.model.2")
+        hidden = np.maximum(hidden, 0.0)
+        hidden = self._linear(hidden, "backbone.model.4")
+        hidden = np.maximum(hidden, 0.0)
+        mean = self._linear(hidden, "mean")
+        return _softmax(np.tanh(mean)).astype(np.float32)
+
+    def _linear(self, inputs: np.ndarray, prefix: str) -> np.ndarray:
+        weights = self.actor_state[f"{prefix}.weight"]
+        bias = self.actor_state[f"{prefix}.bias"]
+        return inputs @ weights.T + bias
+
+
+def _softmax(values: np.ndarray) -> np.ndarray:
+    shifted = values - np.max(values)
+    exp_values = np.exp(shifted)
+    return exp_values / np.clip(exp_values.sum(), a_min=1e-8, a_max=None)
+
+
 def make_env(dataset: DatasetBundle, config: Dict, split: str) -> PortfolioEnv:
     env_cfg = config["environment"]
     return PortfolioEnv(
@@ -162,6 +180,8 @@ def make_env(dataset: DatasetBundle, config: Dict, split: str) -> PortfolioEnv:
         window_size=env_cfg["window_size"],
         transaction_cost=env_cfg["transaction_cost"],
         risk_penalty=env_cfg["risk_penalty"],
+        reward_scale=env_cfg.get("reward_scale", 1.0),
+        reward_mode=env_cfg.get("reward_mode", "log_return"),
         initial_cash=env_cfg["initial_cash"],
         seed=config["experiment"]["seed"],
     )

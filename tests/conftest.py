@@ -23,6 +23,7 @@ def base_config(tmp_path) -> Dict:
     return {
         "experiment": {"name": "test", "output_dir": str(tmp_path / "runs"), "seed": 7},
         "data": {
+            "provider": "synthetic",
             "cache_dir": str(tmp_path / "cache"),
             "start_date": "2020-01-01",
             "end_date": "2020-03-31",
@@ -30,8 +31,16 @@ def base_config(tmp_path) -> Dict:
             "train_ratio": 0.6,
             "val_ratio": 0.2,
             "feature_columns": ["return_1d", "return_5d", "volatility_20d", "momentum_20d"],
+            "normalize_features": True,
         },
-        "environment": {"window_size": 5, "transaction_cost": 0.001, "risk_penalty": 0.0, "initial_cash": 1.0},
+        "environment": {
+            "window_size": 5,
+            "transaction_cost": 0.001,
+            "risk_penalty": 0.0,
+            "reward_scale": 1.0,
+            "reward_mode": "log_return",
+            "initial_cash": 1.0,
+        },
         "agent": {
             "hidden_dim": 32,
             "gamma": 0.99,
@@ -47,6 +56,13 @@ def base_config(tmp_path) -> Dict:
             "alpha": 0.2,
             "target_entropy_scale": 1.0,
         },
-        "training": {"episodes": 2, "max_steps_per_episode": 16, "eval_every": 1, "checkpoint_every": 1, "device": "cpu"},
+        "training": {
+            "episodes": 2,
+            "max_steps_per_episode": 16,
+            "eval_every": 1,
+            "checkpoint_every": 1,
+            "device": "cpu",
+            "tensorboard": False,
+        },
         "benchmarks": {"periodic_rebalance_frequency": 5},
     }

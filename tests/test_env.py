@@ -10,6 +10,12 @@ def test_normalize_weights_sums_to_one():
     assert np.all(weights >= 0.0)
 
 
+def test_normalize_weights_preserves_valid_simplex_action():
+    action = np.array([0.2, 0.3, 0.1, 0.4], dtype=np.float32)
+    weights = normalize_weights(action)
+    assert np.allclose(weights, action)
+
+
 def test_environment_step_preserves_weight_simplex(sample_prices):
     features, returns = engineer_features(sample_prices)
     splits = split_index(features.index, 0.6, 0.2)
@@ -21,6 +27,7 @@ def test_environment_step_preserves_weight_simplex(sample_prices):
         window_size=5,
         transaction_cost=0.001,
         risk_penalty=0.0,
+        reward_scale=100.0,
         seed=7,
     )
 

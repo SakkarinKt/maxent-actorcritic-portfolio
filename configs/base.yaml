@@ -12,6 +12,7 @@ data:
   train_ratio: 0.7
   val_ratio: 0.15
   feature_columns: ["return_1d", "return_5d", "volatility_20d", "momentum_20d"]
+  normalize_features: true
   synthetic:
     periods: 1500
     annual_drift: [0.10, 0.14, 0.04, 0.07]
@@ -22,6 +23,8 @@ environment:
   window_size: 20
   transaction_cost: 0.001
   risk_penalty: 0.0
+  reward_scale: 100.0
+  reward_mode: "log_return"
   initial_cash: 1.0
 
 agent:
@@ -40,7 +43,7 @@ agent:
   target_entropy_scale: 1.0
 
 training:
-  episodes: 5
+  episodes: 20
   max_steps_per_episode: 512
   eval_every: 1
   checkpoint_every: 1
