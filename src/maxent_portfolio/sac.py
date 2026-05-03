@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 from typing import Dict, Optional
 
 import numpy as np
+
+os.environ.setdefault("KMP_WARNINGS", "0")
+
 import torch
 from torch import nn
 from torch.optim import Adam

@@ -16,6 +16,8 @@ configs/
   base.yaml
   ablations.yaml
   csv.yaml
+  csv_v2.yaml
+  v2.yaml
   yahoo.yaml
 src/maxent_portfolio/
   cli.py
@@ -49,6 +51,7 @@ The baseline agent is a Soft Actor-Critic variant adapted to allocation weights.
 - Critic: twin Q-networks with target networks.
 - Entropy: configurable temperature with optional automatic tuning.
 - Replay: off-policy replay buffer for sample-efficient updates.
+- V2: validation-driven checkpoint selection, benchmark-relative rewards, drawdown-aware penalties, and turnover smoothing.
 
 ## Data Pipeline
 
@@ -123,6 +126,18 @@ Train from local downloaded prices:
 train --config configs/csv.yaml
 ```
 
+Run the v2 tuned research config:
+
+```bash
+train --config configs/v2.yaml
+```
+
+Run v2 on local CSV data:
+
+```bash
+train --config configs/csv_v2.yaml
+```
+
 This writes a run directory under `runs/` containing:
 
 - `config.json`
@@ -142,6 +157,12 @@ Evaluate a trained checkpoint:
 evaluate --config configs/base.yaml --checkpoint runs/<run>/checkpoints/episode_5.pt
 ```
 
+V2 writes `checkpoints/best_validation.pt` whenever validation Sharpe improves. Prefer that checkpoint for test evaluation:
+
+```bash
+evaluate --config configs/v2.yaml --checkpoint runs/<run>/checkpoints/best_validation.pt
+```
+
 The benchmark suite includes:
 
 - Buy-and-hold equal weight
@@ -156,7 +177,6 @@ Reported metrics:
 - Sharpe ratio
 - Maximum drawdown
 - Average turnover
-
 
 ## Ablations
 

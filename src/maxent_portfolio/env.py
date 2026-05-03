@@ -56,6 +56,9 @@ class PortfolioEnv(gym.Env):
         risk_penalty: float,
         reward_scale: float = 1.0,
         reward_mode: str = "log_return",
+        drawdown_penalty: float = 0.0,
+        action_blend: float = 1.0,
+        max_risky_weight: float = 1.0,
         initial_cash: float = 1.0,
         seed: int = 7,
     ) -> None:
@@ -69,6 +72,9 @@ class PortfolioEnv(gym.Env):
         self.risk_penalty = risk_penalty
         self.reward_scale = reward_scale
         self.reward_mode = reward_mode
+        self.drawdown_penalty = drawdown_penalty
+        self.action_blend = action_blend
+        self.max_risky_weight = max_risky_weight
         self.initial_cash = initial_cash
         self.random_state = np.random.default_rng(seed)
 
@@ -81,6 +87,7 @@ class PortfolioEnv(gym.Env):
 
         self.current_step = 0
         self.portfolio_value = self.initial_cash
+        self.peak_portfolio_value = self.initial_cash
         self.weights = np.zeros(self.n_assets, dtype=np.float32)
         self.weights[-1] = 1.0
         self.history: list[Dict] = []
@@ -90,6 +97,7 @@ class PortfolioEnv(gym.Env):
             self.random_state = np.random.default_rng(seed)
         self.current_step = self.window_size
         self.portfolio_value = self.initial_cash
+        self.peak_portfolio_value = self.initial_cash
         self.weights = np.zeros(self.n_assets, dtype=np.float32)
         self.weights[-1] = 1.0
         self.history = []
@@ -97,6 +105,12 @@ class PortfolioEnv(gym.Env):
 
     def step(self, action: np.ndarray) -> Tuple[np.ndarray, float, bool, bool, Dict]:
         target_weights = normalize_weights(action)
+        target_weights = apply_risk_budget(target_weights, self.max_risky_weight)
+        if self.action_blend < 1.0:
+            target_weights = normalize_weights(
+                self.action_blend * target_weights + (1.0 - self.action_blend) * self.weights
+            )
+            target_weights = apply_risk_budget(target_weights, self.max_risky_weight)
         turnover = float(np.abs(target_weights - self.weights).sum())
         trading_cost = self.transaction_cost * turnover
 
@@ -111,9 +125,13 @@ class PortfolioEnv(gym.Env):
             raise ValueError(f"Unsupported reward mode: {self.reward_mode}")
         if self.risk_penalty:
             reward -= self.risk_penalty * float(np.std(asset_returns))
-        reward *= self.reward_scale
 
         self.portfolio_value *= float(1.0 + net_return)
+        self.peak_portfolio_value = max(self.peak_portfolio_value, self.portfolio_value)
+        drawdown = min(0.0, self.portfolio_value / max(self.peak_portfolio_value, 1e-8) - 1.0)
+        if self.drawdown_penalty:
+            reward -= self.drawdown_penalty * abs(drawdown)
+        reward *= self.reward_scale
         self.weights = target_weights
         self.current_step += 1
 
@@ -134,6 +152,7 @@ class PortfolioEnv(gym.Env):
             "portfolio_return": float(portfolio_return),
             "trading_cost": float(trading_cost),
             "turnover": float(turnover),
+            "drawdown": float(min(0.0, self.portfolio_value / max(self.peak_portfolio_value, 1e-8) - 1.0)),
             "weights": self.weights.copy(),
         }
 
@@ -146,3 +165,19 @@ def normalize_weights(action: np.ndarray) -> np.ndarray:
     exp_action = np.exp(shifted)
     weights = exp_action / np.clip(exp_action.sum(), a_min=1e-8, a_max=None)
     return weights.astype(np.float32)
+
+
+def apply_risk_budget(weights: np.ndarray, max_risky_weight: float) -> np.ndarray:
+    if max_risky_weight >= 1.0:
+        return weights.astype(np.float32)
+    if max_risky_weight <= 0.0:
+        budgeted = np.zeros_like(weights, dtype=np.float32)
+        budgeted[-1] = 1.0
+        return budgeted
+
+    budgeted = weights.astype(np.float32).copy()
+    risky_weight = float(budgeted[:-1].sum())
+    if risky_weight > max_risky_weight:
+        budgeted[:-1] *= max_risky_weight / max(risky_weight, 1e-8)
+        budgeted[-1] = 1.0 - float(budgeted[:-1].sum())
+    return budgeted.astype(np.float32)

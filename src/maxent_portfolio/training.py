@@ -57,6 +57,10 @@ def train_experiment(config: Dict) -> Dict:
     training_rows: List[Dict] = []
     episodes = config["training"]["episodes"]
     max_steps = config["training"]["max_steps_per_episode"]
+    best_validation_metric = -np.inf
+    best_validation_metrics: Dict[str, float] | None = None
+    best_episode = -1
+    selection_metric = config["training"].get("selection_metric", "sharpe")
 
     for episode in range(episodes):
         state, _ = train_env.reset(seed=seed + episode)
@@ -89,6 +93,18 @@ def train_experiment(config: Dict) -> Dict:
         if (episode + 1) % config["training"]["checkpoint_every"] == 0:
             agent.save(run_dir / "checkpoints" / f"episode_{episode + 1}.pt")
 
+        if (episode + 1) % config["training"].get("eval_every", 1) == 0:
+            validation_metrics = evaluate_agent(agent, val_env)
+            row.update({f"validation_{key}": value for key, value in validation_metrics.items()})
+            current_metric = float(validation_metrics.get(selection_metric, -np.inf))
+            if current_metric > best_validation_metric:
+                best_validation_metric = current_metric
+                best_validation_metrics = validation_metrics
+                best_episode = episode + 1
+                agent.save(run_dir / "checkpoints" / "best_validation.pt")
+
+        pd.DataFrame(training_rows).to_csv(run_dir / "training_metrics.csv", index=False)
+
     training_df = pd.DataFrame(training_rows)
     training_df.to_csv(run_dir / "training_metrics.csv", index=False)
 
@@ -101,6 +117,9 @@ def train_experiment(config: Dict) -> Dict:
     results = {
         "run_dir": str(run_dir),
         "validation": validation_metrics,
+        "best_validation": best_validation_metrics or validation_metrics,
+        "best_episode": best_episode if best_episode > 0 else episodes,
+        "selection_metric": selection_metric,
         "benchmarks": benchmark_metrics,
     }
     save_json(results, run_dir / "results.json")
@@ -182,6 +201,9 @@ def make_env(dataset: DatasetBundle, config: Dict, split: str) -> PortfolioEnv:
         risk_penalty=env_cfg["risk_penalty"],
         reward_scale=env_cfg.get("reward_scale", 1.0),
         reward_mode=env_cfg.get("reward_mode", "log_return"),
+        drawdown_penalty=env_cfg.get("drawdown_penalty", 0.0),
+        action_blend=env_cfg.get("action_blend", 1.0),
+        max_risky_weight=env_cfg.get("max_risky_weight", 1.0),
         initial_cash=env_cfg["initial_cash"],
         seed=config["experiment"]["seed"],
     )
