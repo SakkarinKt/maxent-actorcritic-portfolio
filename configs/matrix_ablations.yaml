@@ -1,0 +1,35 @@
+# Ablation matrix on the middle walk-forward fold (fold 2 -> test year 2022):
+# isolates the policy and critic contributions and stresses key knobs.
+# Same training budget as the headline campaign (episodes 40, n_critics 2).
+name: ablations
+base_config: configs/base.yaml
+benchmark: equal_weight_rebalanced
+variants:
+  - name: dirichlet_twin      # Dirichlet policy, plain twin-Q critics
+    overrides:
+      agent: {critic_type: twin_q, n_critics: 2}
+      training: {episodes: 40, tensorboard: false}
+  - name: gaussian_tqc        # legacy policy, TQC critics
+    overrides:
+      agent: {policy_type: gaussian_softmax, target_entropy_scale: 1.0, n_critics: 2}
+      training: {episodes: 40, tensorboard: false}
+  - name: entropy_off         # exact alpha = 0 (true max-ent ablation)
+    overrides:
+      agent: {entropy_tuning: false, alpha: 0.0, n_critics: 2}
+      training: {episodes: 40, tensorboard: false}
+  - name: offset_2            # lower entropy target (-lgamma(K) - 2 nats)
+    overrides:
+      agent: {target_entropy_offset: 2.0, n_critics: 2}
+      training: {episodes: 40, tensorboard: false}
+  - name: cost_20bps          # doubled transaction costs
+    overrides:
+      agent: {n_critics: 2}
+      environment: {transaction_cost: 0.002}
+      training: {episodes: 40, tensorboard: false}
+  - name: window_20           # longer observation window
+    overrides:
+      agent: {n_critics: 2}
+      environment: {window_size: 20}
+      training: {episodes: 40, tensorboard: false}
+seeds: [0, 1]
+folds: [2]
