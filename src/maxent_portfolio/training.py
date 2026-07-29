@@ -22,6 +22,39 @@ def build_run_dir(config: dict) -> Path:
     return ensure_dir(base)
 
 
+def build_sac_config(config: dict, state_dim: int, action_dim: int) -> SACConfig:
+    agent_cfg = config["agent"]
+    return SACConfig(
+        state_dim=state_dim,
+        action_dim=action_dim,
+        hidden_dim=agent_cfg["hidden_dim"],
+        gamma=agent_cfg["gamma"],
+        tau=agent_cfg["tau"],
+        actor_lr=agent_cfg["actor_lr"],
+        critic_lr=agent_cfg["critic_lr"],
+        alpha_lr=agent_cfg["alpha_lr"],
+        alpha=agent_cfg["alpha"],
+        batch_size=agent_cfg["batch_size"],
+        replay_size=agent_cfg["replay_size"],
+        warmup_steps=agent_cfg["warmup_steps"],
+        updates_per_step=agent_cfg["updates_per_step"],
+        entropy_tuning=agent_cfg["entropy_tuning"],
+        target_entropy_scale=agent_cfg["target_entropy_scale"],
+        device=config["training"]["device"],
+        policy_type=agent_cfg["policy_type"],
+        critic_type=agent_cfg["critic_type"],
+        n_critics=agent_cfg["n_critics"],
+        n_quantiles=agent_cfg["n_quantiles"],
+        drop_per_critic=agent_cfg["drop_per_critic"],
+        layer_norm=agent_cfg["layer_norm"],
+        dropout=agent_cfg["dropout"],
+        min_concentration=agent_cfg["min_concentration"],
+        max_concentration=agent_cfg["max_concentration"],
+        target_entropy_offset=agent_cfg["target_entropy_offset"],
+        max_grad_norm=agent_cfg["max_grad_norm"],
+    )
+
+
 def train_experiment(config: dict) -> dict:
     _ensure_torch_available()
     seed = config["experiment"]["seed"]
@@ -35,81 +68,76 @@ def train_experiment(config: dict) -> dict:
     train_env = make_env(dataset, config, split="train")
     val_env = make_env(dataset, config, split="val")
 
-    sac_config = SACConfig(
-        state_dim=train_env.observation_space.shape[0],
-        action_dim=train_env.action_space.shape[0],
-        hidden_dim=config["agent"]["hidden_dim"],
-        gamma=config["agent"]["gamma"],
-        tau=config["agent"]["tau"],
-        actor_lr=config["agent"]["actor_lr"],
-        critic_lr=config["agent"]["critic_lr"],
-        alpha_lr=config["agent"]["alpha_lr"],
-        alpha=config["agent"]["alpha"],
-        batch_size=config["agent"]["batch_size"],
-        replay_size=config["agent"]["replay_size"],
-        warmup_steps=config["agent"]["warmup_steps"],
-        updates_per_step=config["agent"]["updates_per_step"],
-        entropy_tuning=config["agent"]["entropy_tuning"],
-        target_entropy_scale=config["agent"]["target_entropy_scale"],
-        device=config["training"]["device"],
-    )
+    sac_config = build_sac_config(config, train_env.observation_space.shape[0], train_env.action_space.shape[0])
     log_dir = run_dir / "tensorboard" if config["training"].get("tensorboard", False) else None
     agent = SACAgent(sac_config, seed=seed, log_dir=log_dir)
+    checkpoint_metadata = {
+        "config": config,
+        "normalization": dataset.normalization,
+        "tickers": dataset.tickers,
+    }
 
     training_rows: list[dict] = []
     episodes = config["training"]["episodes"]
-    max_steps = config["training"]["max_steps_per_episode"]
+    warmup_steps = config["agent"]["warmup_steps"]
     best_validation_metric = -np.inf
-    best_validation_metrics: dict[str, float] | None = None
     best_episode = -1
     selection_metric = config["training"].get("selection_metric", "sharpe")
+    best_checkpoint = run_dir / "checkpoints" / "best_validation.pt"
+    action_rng = np.random.default_rng(seed)
+    n_assets = train_env.action_space.shape[0]
 
     for episode in range(episodes):
         state, _ = train_env.reset(seed=seed + episode)
         episode_reward = 0.0
-        episode_returns = []
-        episode_turnover = []
+        episode_returns: list[float] = []
+        episode_turnover: list[float] = []
+        update_rows: list[dict[str, float]] = []
 
-        for _ in range(max_steps):
-            action = agent.act(state, deterministic=False)
+        while True:
+            if len(agent.replay_buffer) < warmup_steps:
+                action = action_rng.dirichlet(np.ones(n_assets)).astype(np.float32)
+            else:
+                action = agent.act(state, deterministic=False)
             next_state, reward, terminated, truncated, info = train_env.step(action)
-            done = terminated or truncated
-            agent.replay_buffer.add(state, action, reward, next_state, done)
+            agent.replay_buffer.add(state, action, reward, next_state, terminated)
             state = next_state
             episode_reward += reward
-            episode_returns.append(info["portfolio_return"])
+            episode_returns.append(info["net_return"])
             episode_turnover.append(info["turnover"])
 
             for _ in range(config["agent"]["updates_per_step"]):
                 update_metrics = agent.update()
+                if update_metrics is not None:
+                    update_rows.append(update_metrics)
 
-            if done:
+            if terminated or truncated:
                 break
 
         metrics = compute_metrics(
-            np.asarray(episode_returns, dtype=np.float32), np.asarray(episode_turnover, dtype=np.float32)
+            np.asarray(episode_returns, dtype=np.float64), np.asarray(episode_turnover, dtype=np.float64)
         )
         row = {"episode": episode, "episode_reward": episode_reward, **metrics}
-        if update_metrics is not None:
-            row.update(update_metrics)
+        if update_rows:
+            update_frame = pd.DataFrame(update_rows)
+            row.update({key: float(update_frame[key].mean()) for key in update_frame.columns})
         training_rows.append(row)
 
         if (episode + 1) % config["training"]["checkpoint_every"] == 0:
-            agent.save(run_dir / "checkpoints" / f"episode_{episode + 1}.pt")
+            agent.save(run_dir / "checkpoints" / f"episode_{episode + 1}.pt", metadata=checkpoint_metadata)
 
         if (episode + 1) % config["training"].get("eval_every", 1) == 0:
-            validation_metrics = evaluate_agent(agent, val_env)
+            validation_metrics, _ = evaluate_agent(agent, val_env)
             row.update({f"validation_{key}": value for key, value in validation_metrics.items()})
             current_metric = float(validation_metrics.get(selection_metric, -np.inf))
             if current_metric > best_validation_metric:
                 best_validation_metric = current_metric
-                best_validation_metrics = validation_metrics
                 best_episode = episode + 1
-                agent.save(run_dir / "checkpoints" / "best_validation.pt")
+                agent.save(best_checkpoint, metadata=checkpoint_metadata)
 
         pd.DataFrame(training_rows).to_csv(run_dir / "training_metrics.csv", index=False)
         logger.info(
-            "episode %d/%d reward=%.4f sharpe=%.3f val_sharpe=%s",
+            "episode %d/%d reward=%.4f net_sharpe=%.3f val_sharpe=%s",
             episode + 1,
             episodes,
             episode_reward,
@@ -117,102 +145,109 @@ def train_experiment(config: dict) -> dict:
             f"{row.get('validation_sharpe'):.3f}" if row.get("validation_sharpe") is not None else "n/a",
         )
 
-    training_df = pd.DataFrame(training_rows)
-    training_df.to_csv(run_dir / "training_metrics.csv", index=False)
+    pd.DataFrame(training_rows).to_csv(run_dir / "training_metrics.csv", index=False)
 
-    validation_metrics = evaluate_agent(agent, val_env)
-    benchmark_metrics = run_benchmark_suite(
-        dataset.returns.loc[dataset.splits["test"], dataset.tickers],
+    if not best_checkpoint.exists():
+        best_episode = episodes
+        agent.save(best_checkpoint, metadata=checkpoint_metadata)
+
+    best_agent = SACAgent.from_checkpoint(best_checkpoint, device=config["training"]["device"])
+    eval_dir = ensure_dir(run_dir / "eval")
+    validation_metrics, validation_ts = evaluate_agent(best_agent, val_env)
+    validation_ts.to_csv(eval_dir / "val_timeseries.csv")
+
+    test_env = make_env(dataset, config, split="test")
+    test_metrics, test_ts = evaluate_agent(best_agent, test_env)
+    test_ts.to_csv(eval_dir / "test_timeseries.csv")
+
+    benchmark_metrics, benchmark_ts = run_benchmark_suite(
+        dataset.returns[dataset.tickers],
+        trading_index=test_env.trading_dates,
+        cost_rate=config["environment"]["transaction_cost"],
+        rf_daily=resolve_rf(dataset, config),
         rebalance_frequency=config["benchmarks"]["periodic_rebalance_frequency"],
         seed=seed,
     )
+    benchmarks_dir = ensure_dir(eval_dir / "benchmarks")
+    for name, frame in benchmark_ts.items():
+        frame.to_csv(benchmarks_dir / f"{name}.csv")
+
     results = {
         "run_dir": str(run_dir),
         "validation": validation_metrics,
-        "best_validation": best_validation_metrics or validation_metrics,
+        "test": test_metrics,
+        "benchmarks_test": benchmark_metrics,
         "best_episode": best_episode if best_episode > 0 else episodes,
         "selection_metric": selection_metric,
-        "benchmarks": benchmark_metrics,
     }
     save_json(results, run_dir / "results.json")
     return results
 
 
-def evaluate_saved_model(config: dict, checkpoint_path: str | Path) -> dict:
+def evaluate_saved_model(config: dict, checkpoint_path: str | Path) -> tuple[dict, pd.DataFrame]:
     _ensure_torch_available()
     seed = config["experiment"]["seed"]
     set_seed(seed)
 
     dataset = prepare_dataset(config)
     test_env = make_env(dataset, config, split="test")
-    policy = NumpyActorPolicy.from_checkpoint(checkpoint_path)
-    return evaluate_agent(policy, test_env)
+    agent = SACAgent.from_checkpoint(checkpoint_path, device=config["training"]["device"])
+    return evaluate_agent(agent, test_env)
 
 
-def evaluate_agent(agent: SACAgent, env: PortfolioEnv) -> dict[str, float]:
+def evaluate_agent(agent: SACAgent, env: PortfolioEnv) -> tuple[dict[str, float], pd.DataFrame]:
+    """Deterministic single-pass rollout; metrics on net-of-cost returns."""
     state, _ = env.reset()
-    returns = []
-    turnover = []
+    asset_names = [*env.tickers, "CASH"]
+    rows = []
     while True:
         action = agent.act(state, deterministic=True)
         next_state, _, terminated, truncated, info = env.step(action)
-        returns.append(info["portfolio_return"])
-        turnover.append(info["turnover"])
+        row = {
+            "date": info["date"],
+            "gross_return": info["gross_return"],
+            "net_return": info["net_return"],
+            "cost": info["cost"],
+            "turnover": info["turnover"],
+            "portfolio_value": info["portfolio_value"],
+        }
+        row.update({f"weight_{name}": float(value) for name, value in zip(asset_names, info["weights"], strict=True)})
+        rows.append(row)
         state = next_state
         if terminated or truncated:
             break
-    return compute_metrics(np.asarray(returns, dtype=np.float32), np.asarray(turnover, dtype=np.float32))
+    frame = pd.DataFrame(rows).set_index("date")
+    metrics = compute_metrics(frame["net_return"].to_numpy(), frame["turnover"].to_numpy())
+    return metrics, frame
 
 
-class NumpyActorPolicy:
-    def __init__(self, actor_state: dict[str, np.ndarray]) -> None:
-        self.actor_state = actor_state
-
-    @classmethod
-    def from_checkpoint(cls, checkpoint_path: str | Path) -> NumpyActorPolicy:
-        import torch
-
-        payload = torch.load(checkpoint_path, map_location="cpu")
-        actor_state = {key: value.detach().cpu().numpy().astype(np.float32) for key, value in payload["actor"].items()}
-        return cls(actor_state)
-
-    def act(self, state: np.ndarray, deterministic: bool = True) -> np.ndarray:
-        hidden = self._linear(state.astype(np.float32), "backbone.model.0")
-        hidden = np.maximum(hidden, 0.0)
-        hidden = self._linear(hidden, "backbone.model.2")
-        hidden = np.maximum(hidden, 0.0)
-        hidden = self._linear(hidden, "backbone.model.4")
-        hidden = np.maximum(hidden, 0.0)
-        mean = self._linear(hidden, "mean")
-        return _softmax(np.tanh(mean)).astype(np.float32)
-
-    def _linear(self, inputs: np.ndarray, prefix: str) -> np.ndarray:
-        weights = self.actor_state[f"{prefix}.weight"]
-        bias = self.actor_state[f"{prefix}.bias"]
-        return inputs @ weights.T + bias
-
-
-def _softmax(values: np.ndarray) -> np.ndarray:
-    shifted = values - np.max(values)
-    exp_values = np.exp(shifted)
-    return exp_values / np.clip(exp_values.sum(), a_min=1e-8, a_max=None)
+def resolve_rf(dataset: DatasetBundle, config: dict) -> pd.Series | float:
+    if dataset.rf_daily is not None:
+        return dataset.rf_daily
+    return config["environment"]["cash_rate_annual"] / 252.0
 
 
 def make_env(dataset: DatasetBundle, config: dict, split: str) -> PortfolioEnv:
     env_cfg = config["environment"]
+    is_train = split == "train"
     return PortfolioEnv(
         features=dataset.features,
         returns=dataset.returns,
         tickers=dataset.tickers,
-        split_index=dataset.splits[split],
+        trading_index=dataset.splits[split],
         window_size=env_cfg["window_size"],
         transaction_cost=env_cfg["transaction_cost"],
-        risk_penalty=env_cfg["risk_penalty"],
-        reward_scale=env_cfg.get("reward_scale", 1.0),
-        reward_mode=env_cfg.get("reward_mode", "log_return"),
-        drawdown_penalty=env_cfg.get("drawdown_penalty", 0.0),
-        action_blend=env_cfg.get("action_blend", 1.0),
-        max_risky_weight=env_cfg.get("max_risky_weight", 1.0),
+        reward_scale=env_cfg["reward_scale"],
+        reward_mode=env_cfg["reward_mode"],
+        drawdown_penalty=env_cfg["drawdown_penalty"],
+        risk_penalty_lambda=env_cfg["risk_penalty_lambda"],
+        cov_window=env_cfg["cov_window"],
+        action_blend=env_cfg["action_blend"],
+        max_risky_weight=env_cfg["max_risky_weight"],
+        turnover_cap=env_cfg["turnover_cap"],
+        rf_daily=resolve_rf(dataset, config),
+        random_start=bool(env_cfg["random_start"]) and is_train,
+        episode_length=config["training"]["max_steps_per_episode"] if is_train else None,
         initial_cash=env_cfg["initial_cash"],
         seed=config["experiment"]["seed"],
     )

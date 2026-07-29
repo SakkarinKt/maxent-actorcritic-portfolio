@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+from .schema import validate_config
+
 ConfigDict = dict[str, Any]
 
 
@@ -15,7 +17,7 @@ def load_config(path: str | Path) -> ConfigDict:
         data = yaml.safe_load(handle)
     if not isinstance(data, dict):
         raise ValueError(f"Config at {path} must be a mapping")
-    return data
+    return validate_config(data)
 
 
 def deep_merge(base: ConfigDict, overrides: ConfigDict) -> ConfigDict:
@@ -28,9 +30,18 @@ def deep_merge(base: ConfigDict, overrides: ConfigDict) -> ConfigDict:
     return merged
 
 
+def load_raw_config(path: str | Path) -> ConfigDict:
+    """Load YAML without schema validation (for override fragments)."""
+    with Path(path).open("r", encoding="utf-8") as handle:
+        data = yaml.safe_load(handle)
+    if not isinstance(data, dict):
+        raise ValueError(f"Config at {path} must be a mapping")
+    return data
+
+
 def load_sweep_configs(base_path: str | Path, ablations_path: str | Path) -> list[ConfigDict]:
-    base = load_config(base_path)
-    ablations = load_config(ablations_path).get("ablations", [])
+    base = load_raw_config(base_path)
+    ablations = load_raw_config(ablations_path).get("ablations", [])
     if not isinstance(ablations, Iterable):
         raise ValueError("Ablations config must contain an iterable under 'ablations'")
 
@@ -41,5 +52,5 @@ def load_sweep_configs(base_path: str | Path, ablations_path: str | Path) -> lis
         variant = deep_merge(base, ablation.get("overrides", {}))
         variant.setdefault("experiment", {})
         variant["experiment"]["name"] = ablation["name"]
-        configs.append(variant)
+        configs.append(validate_config(variant))
     return configs

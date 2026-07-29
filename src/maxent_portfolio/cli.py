@@ -29,9 +29,11 @@ def evaluate_main() -> None:
 
     setup_logging()
     config = load_config(args.config)
-    metrics = evaluate_saved_model(config, args.checkpoint)
+    metrics, timeseries = evaluate_saved_model(config, args.checkpoint)
     if args.output:
-        save_json(metrics, args.output)
+        output_path = Path(args.output)
+        save_json(metrics, output_path)
+        timeseries.to_csv(output_path.with_suffix(".timeseries.csv"))
     print(metrics)
 
 

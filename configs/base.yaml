@@ -11,23 +11,25 @@ data:
   tickers: ["SPY", "QQQ", "TLT", "GLD"]
   train_ratio: 0.7
   val_ratio: 0.15
-  feature_columns: ["return_1d", "return_5d", "volatility_20d", "momentum_20d"]
   normalize_features: true
   synthetic:
     periods: 1500
     annual_drift: [0.10, 0.14, 0.04, 0.07]
     annual_volatility: [0.18, 0.24, 0.10, 0.15]
     start_price: 100.0
+    correlation: 0.3
 
 environment:
   window_size: 20
   transaction_cost: 0.001
-  risk_penalty: 0.0
   reward_scale: 100.0
   reward_mode: "log_return"
+  random_start: true
   initial_cash: 1.0
 
 agent:
+  policy_type: gaussian_softmax
+  critic_type: twin_q
   hidden_dim: 128
   gamma: 0.99
   tau: 0.005
@@ -46,9 +48,9 @@ training:
   episodes: 20
   max_steps_per_episode: 512
   eval_every: 1
-  checkpoint_every: 1
+  checkpoint_every: 5
   device: "cpu"
-  tensorboard: false
+  tensorboard: true
 
 benchmarks:
-  periodic_rebalance_frequency: 5
+  periodic_rebalance_frequency: 21

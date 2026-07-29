@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .utils import ensure_dir
+from .utils import ensure_dir, save_json
 
 try:
     import yfinance as yf
@@ -22,6 +22,8 @@ class DatasetBundle:
     splits: dict[str, pd.Index]
     feature_columns: list[str]
     tickers: list[str]
+    normalization: dict[str, dict[str, float]] | None = None
+    rf_daily: pd.Series | None = None
 
 
 def download_yahoo_data(
@@ -82,16 +84,17 @@ def prepare_dataset(config: dict) -> DatasetBundle:
 
     features, returns = engineer_features(close_prices)
     splits = split_index(features.index, data_cfg["train_ratio"], data_cfg["val_ratio"])
+    normalization = None
     if data_cfg.get("normalize_features", True):
-        features = normalize_features(features, splits["train"])
-    feature_columns = list(data_cfg["feature_columns"])
+        features, normalization = normalize_features(features, splits["train"])
     return DatasetBundle(
         features=features,
         returns=returns,
         prices=close_prices.loc[features.index],
         splits=splits,
-        feature_columns=feature_columns,
+        feature_columns=list(features.columns),
         tickers=list(close_prices.columns),
+        normalization=normalization,
     )
 
 
@@ -170,10 +173,22 @@ def engineer_features(close_prices: pd.DataFrame) -> tuple[pd.DataFrame, pd.Data
     return features.loc[valid_index], returns.loc[valid_index]
 
 
-def normalize_features(features: pd.DataFrame, train_index: pd.Index) -> pd.DataFrame:
+def normalize_features(
+    features: pd.DataFrame, train_index: pd.Index
+) -> tuple[pd.DataFrame, dict[str, dict[str, float]]]:
+    """Z-score all rows with statistics fit on the train split only."""
     train_features = features.loc[train_index]
     mean = train_features.mean()
     std = train_features.std().replace(0.0, 1.0).fillna(1.0)
+    normalized = ((features - mean) / std).replace([np.inf, -np.inf], 0.0).fillna(0.0)
+    stats = {"mean": mean.astype(float).to_dict(), "std": std.astype(float).to_dict()}
+    return normalized, stats
+
+
+def apply_normalization(features: pd.DataFrame, stats: dict[str, dict[str, float]]) -> pd.DataFrame:
+    """Apply previously-fit z-score statistics (used at inference time)."""
+    mean = pd.Series(stats["mean"]).reindex(features.columns)
+    std = pd.Series(stats["std"]).reindex(features.columns).replace(0.0, 1.0).fillna(1.0)
     return ((features - mean) / std).replace([np.inf, -np.inf], 0.0).fillna(0.0)
 
 
@@ -197,6 +212,8 @@ def persist_splits(dataset: DatasetBundle, destination: str | Path) -> None:
     dataset.prices.to_csv(base / "prices.csv")
     for split_name, split_index_values in dataset.splits.items():
         pd.Series(split_index_values.astype(str)).to_csv(base / f"{split_name}_index.csv", index=False)
+    if dataset.normalization is not None:
+        save_json(dataset.normalization, base / "normalization.json")
 
 
 def generate_synthetic_prices(

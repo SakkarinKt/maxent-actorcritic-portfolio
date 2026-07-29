@@ -15,7 +15,7 @@ ablations:
   - name: risk_penalty_on
     overrides:
       environment:
-        risk_penalty: 0.05
+        risk_penalty_lambda: 0.05
   - name: short_window
     overrides:
       environment:

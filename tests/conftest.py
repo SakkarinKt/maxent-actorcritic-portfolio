@@ -4,6 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from maxent_portfolio.schema import validate_config
+
 
 @pytest.fixture
 def sample_prices() -> pd.DataFrame:
@@ -18,23 +20,27 @@ def sample_prices() -> pd.DataFrame:
 
 @pytest.fixture
 def base_config(tmp_path) -> dict:
-    return {
+    raw = {
         "experiment": {"name": "test", "output_dir": str(tmp_path / "runs"), "seed": 7},
         "data": {
             "provider": "synthetic",
             "cache_dir": str(tmp_path / "cache"),
             "start_date": "2020-01-01",
-            "end_date": "2020-03-31",
+            "end_date": "2020-12-31",
             "tickers": ["SPY", "QQQ", "TLT"],
             "train_ratio": 0.6,
             "val_ratio": 0.2,
-            "feature_columns": ["return_1d", "return_5d", "volatility_20d", "momentum_20d"],
             "normalize_features": True,
+            "synthetic": {
+                "periods": 220,
+                "annual_drift": [0.08, 0.12, 0.04],
+                "annual_volatility": [0.16, 0.22, 0.09],
+                "start_price": 100.0,
+            },
         },
         "environment": {
             "window_size": 5,
             "transaction_cost": 0.001,
-            "risk_penalty": 0.0,
             "reward_scale": 1.0,
             "reward_mode": "log_return",
             "initial_cash": 1.0,
@@ -64,3 +70,4 @@ def base_config(tmp_path) -> dict:
         },
         "benchmarks": {"periodic_rebalance_frequency": 5},
     }
+    return validate_config(raw)
