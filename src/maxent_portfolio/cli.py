@@ -106,6 +106,28 @@ def report_main() -> None:
     print(result / "report.html")
 
 
+def allocate_main() -> None:
+    import json
+
+    from .allocate import format_allocation, generate_allocation
+
+    parser = argparse.ArgumentParser(description="Emit today's target portfolio weights from a trained checkpoint.")
+    parser.add_argument("--checkpoint", required=True, help="Path to a v2 checkpoint (e.g. best_validation.pt).")
+    parser.add_argument("--as-of", default=None, help="Use data up to this date (YYYY-MM-DD); default latest.")
+    parser.add_argument("--holdings", default=None, help="Optional JSON file with current weights {ticker: w}.")
+    parser.add_argument("--output", default=None, help="Optional path to write the allocation JSON.")
+    args = parser.parse_args()
+
+    setup_logging()
+    holdings = None
+    if args.holdings:
+        holdings = json.loads(Path(args.holdings).read_text(encoding="utf-8"))
+    allocation = generate_allocation(args.checkpoint, as_of=args.as_of, holdings=holdings)
+    if args.output:
+        save_json(allocation, args.output)
+    print(format_allocation(allocation))
+
+
 def sweep_main() -> None:
     parser = argparse.ArgumentParser(description="Run ablations from the ablation config.")
     parser.add_argument("--base-config", default="configs/base.yaml", help="Path to the base YAML config.")

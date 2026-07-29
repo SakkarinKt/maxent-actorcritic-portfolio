@@ -1,239 +1,126 @@
-# MaxEnt Actor-Critic Portfolio Research MVP
+# MaxEnt Actor-Critic Portfolio
 
-This repository is a research-focused reinforcement learning project for long-only daily portfolio allocation with a cash bucket. The initial target is not production trading. It is a reproducible experimentation stack for training a maximum-entropy actor-critic baseline, comparing it against simple allocation rules, and documenting the results in a paper-style format.
+Maximum-entropy reinforcement learning for **daily long-only portfolio allocation** with a cash bucket —
+built as a research-grade proof of concept with production-style rails: reproducible data snapshots,
+walk-forward evaluation, net-of-cost accounting, multi-seed statistics, generated paper-style reports,
+and a one-command allocation CLI.
 
-## Objectives
+**The headline algorithm (`meacd`)** replaces the usual tanh→softmax simplex projection with a
+**Dirichlet policy** (an exact, reparameterized maximum-entropy distribution *on* the simplex — the
+entropy bonus finally regularizes the actual emitted action) and upgrades the value side to
+**truncated-quantile critics (TQC)** with LayerNorm for overestimation control on noisy financial
+returns. The original Gaussian-softmax SAC is retained as a config-selectable ablation baseline.
 
-- Reproducible SAC-style portfolio training with deterministic seeds and saved config snapshots.
-- Config-driven ablations for entropy, transaction cost, risk penalty, and observation window.
-- Risk-aware evaluation using common portfolio metrics.
-- Paper-style reporting workflow via structured outputs and a README that captures setup, assumptions, and limitations.
+> This is research software, not investment advice. See [Limitations](#limitations).
 
-## Project Layout
-
-```text
-configs/
-  base.yaml
-  ablations.yaml
-  csv.yaml
-  csv_v2.yaml
-  v2.yaml
-  yahoo.yaml
-src/maxent_portfolio/
-  cli.py
-  config.py
-  data.py
-  env.py
-  benchmarks.py
-  metrics.py
-  networks.py
-  replay.py
-  sac.py
-  training.py
-tests/
-```
-
-## Environment Definition
-
-The environment is a daily-frequency Gymnasium-style portfolio task.
-
-- Assets: a fixed starter universe of tickers plus an explicit cash bucket.
-- Observation: flattened rolling feature window plus current portfolio weights.
-- Action: target weights across all risky assets and cash. Actions are projected to the simplex with a softmax transform.
-- Reward: scaled log portfolio growth after transaction costs, with optional equal-weight excess-return mode and volatility penalty.
-- Constraints: long-only, no leverage, no shorting, no intraday execution.
-
-## Model Summary
-
-The baseline agent is a Soft Actor-Critic variant adapted to allocation weights.
-
-- Actor: Gaussian policy with tanh squashing and softmax projection to valid portfolio weights.
-- Critic: twin Q-networks with target networks.
-- Entropy: configurable temperature with optional automatic tuning.
-- Replay: off-policy replay buffer for sample-efficient updates.
-- V2: validation-driven checkpoint selection, benchmark-relative rewards, drawdown-aware penalties, and turnover smoothing.
-
-## Data Pipeline
-
-The default setup uses a synthetic daily market generator so the project trains reliably even when external market-data endpoints are flaky on the local machine.
-
-Default synthetic universe:
-
-- `SPY`
-- `QQQ`
-- `TLT`
-- `GLD`
-
-Feature engineering currently includes:
-
-- 1-day return
-- 5-day return
-- 20-day rolling volatility
-- 20-day momentum
-
-Features are standardized using training-split statistics only, then reused for validation and test splits. Data and processed splits are persisted under each run directory so repeated experiments can be traced and reproduced.
-
-For real data without live Yahoo access, use the CSV provider. The simplest format is one wide CSV with a date column and one adjusted-close column per ticker:
-
-```csv
-Date,SPY,QQQ,TLT,GLD
-2020-01-02,300.27,216.16,137.01,143.95
-```
-
-Place it at `data/local/prices.csv`, edit `configs/csv.yaml` if your file path or column names differ, then run:
+## Quickstart
 
 ```bash
-train --config configs/csv.yaml
-```
-
-The CSV provider also supports one file per ticker through `data.csv.files` in the config; each file should have `Date` and `Close` columns unless overridden.
-
-## Training
-
-Recommended setup uses Conda with Python 3.11. The earlier `.venv` created from system Python 3.9 is not the safe path for this repo because current PyTorch wheels and NumPy 2.x can break there.
-
-Create the safer environment:
-
-```bash
-conda env create -f environment.yml
-conda activate maxent-portfolio
+# environment (conda keeps python/binary deps aligned; plain pip works too)
+conda env create -f environment.yml && conda activate maxent-portfolio
 pip install -e '.[dev]'
+pytest -q -m "not slow"          # fast test suite, no network needed
+
+# 1. data snapshot (10 ETFs + ^IRX/^VIX, 2010-2024; committed for reproducibility)
+fetch-data                        # yfinance -> Stooq -> labeled synthetic fallback
+
+# 2. single training run (Dirichlet+TQC, walk-forward fold 0)
+train --config configs/base.yaml --fold 0
+
+# 3. full experiment matrix (variants x folds x seeds, resumable)
+matrix --config configs/matrix.yaml --jobs 4
+
+# 4. paper-style report (Markdown + self-contained HTML + LaTeX tables)
+report --matrix-dir runs/headline --output reports/headline
+
+# 5. today's target weights from the best checkpoint
+allocate --checkpoint runs/headline/meacd/fold4/seed0/checkpoints/best_validation.pt
 ```
 
-If you prefer `venv`, use a Python 3.11 interpreter and keep the pinned dependency set from `pyproject.toml`.
+## What's inside
 
-Install dependencies first:
+| Area | What it does |
+|---|---|
+| **Policy** | `DirichletPolicy`: concentration `α(s) = min_c + softplus(head(s))`; exact log-prob/entropy on the simplex; deterministic action = Dirichlet mean. Target entropy anchored at the simplex maximum: `−lgamma(K) − offset` nats. |
+| **Critics** | TQC: N quantile critics × M atoms; pooled target atoms sorted with the top `d·N` dropped; quantile-Huber loss; LayerNorm. Twin-Q retained for the vanilla baseline. |
+| **Environment** | Long-only weights + cash; observation = lookback window of engineered features + current holdings; weights **drift** with realized returns; linear transaction costs; optional turnover cap, drawdown penalty, and portfolio-level `λ·wᵀΣ̂w` risk penalty; cash accrues the ^IRX risk-free rate. |
+| **Accounting** | One engine (`accounting.py`) shared by the agent env and every benchmark — identical cost/drift/rf model, identical trading dates. All reported metrics are **net of costs**. |
+| **Data** | Vendored snapshot (`data/vendored/`): 10 ETFs (SPY QQQ IWM EFA EEM TLT IEF LQD GLD DBC) + ^IRX/^VIX, 2010–2024, with checksums and provenance metadata. Rich feature set: 7 per-ticker (multi-horizon returns/momentum/vol/downside-vol/drawdown-state) + 3 cross-asset aggregates + rf/VIX levels. |
+| **Evaluation** | Expanding-train **walk-forward** (test years 2020–2024, 12-month validation before each), best-validation checkpoint applied once per fold; multi-seed matrix with stitched out-of-sample series, stationary-block-bootstrap CIs, **Probabilistic Sharpe Ratio**, and paired fold×seed bootstrap for variant comparison. |
+| **Baselines** | Equal-weight (rebalanced & buy-hold), 60/40, inverse-volatility, time-series momentum, naive mean-variance, SPY buy-hold, random — all through the same accountant on the same dates. |
+| **Reporting** | `report` generates Markdown + fully self-contained HTML (embedded figures) + LaTeX table exports: equity/drawdown/allocation charts, training diagnostics, seed distributions, per-fold bars, headline tables with CIs. |
+| **Product surface** | `allocate` loads a checkpoint (config + normalization + universe embedded), rebuilds features from the latest data, and emits next-session target weights as JSON + a terminal table, with stale-data and synthetic-data warnings. |
 
-```bash
-python3 -m pip install -e '.[dev]'
+## Data provenance
+
+`data/vendored/METADATA.json` records the source, span, row count, and checksums of the committed
+snapshot. **The currently committed snapshot is synthetic** (correlated, regime-switching GBM
+calibrated to 2010–2024 ETF behavior) because this repository was last built in an environment
+without market-data egress — see `data/vendored/SYNTHETIC_NOTICE.md`. The entire pipeline is
+identical for real data: run `fetch-data` anywhere with network access and commit the refreshed
+files. Results below must be read as a **methodology validation** until then.
+
+## Results
+
+<!-- RESULTS:BEGIN -->
+Results are generated, not hand-maintained: run the matrix and report (steps 3–4 above), then see
+`docs/results/` for the latest committed report.
+<!-- RESULTS:END -->
+
+## Configuration
+
+Everything is YAML + [pydantic-validated](src/maxent_portfolio/schema.py) (typos are errors, defaults
+centralized). Key files:
+
+- `configs/base.yaml` — meacd (Dirichlet+TQC) on the vendored 10-ETF universe, walk-forward.
+- `configs/vanilla_sac.yaml` — the Gaussian-softmax twin-Q baseline on identical rails.
+- `configs/matrix.yaml` — the headline 2-variant × 5-fold × 5-seed experiment matrix.
+- `configs/matrix_smoke.yaml` — tiny end-to-end pipeline validation (~minutes).
+- `configs/synthetic.yaml` — correlated regime-switching synthetic market for CI/sanity runs.
+- `configs/ablations.yaml` — ablation axes for `sweep` (entropy off, cost levels, risk penalty, windows).
+
+## Repository layout
+
+```
+src/maxent_portfolio/
+├── accounting.py    # shared rebalance/cost/drift/rf engine
+├── env.py           # gymnasium environment (net rewards, drift, random starts)
+├── networks.py      # MLP, GaussianPolicy, DirichletPolicy, QNetwork, QuantileQNetwork
+├── sac.py           # SACAgent: twin-Q and TQC update paths, checkpoint v2
+├── features.py      # basic/rich feature engineering + risk-free series
+├── data.py          # providers, correlated synthetic generator, walk-forward splits
+├── data_vendor.py   # fetch-data implementation (yahoo -> stooq -> synthetic)
+├── benchmarks.py    # rule-based strategy registry on the accountant
+├── metrics.py       # net-of-cost performance metrics
+├── stats.py         # block bootstrap, PSR, paired-delta CIs
+├── training.py      # train/evaluate loop, checkpointing, results.json
+├── runner.py        # resumable matrix runner + aggregation
+├── plots.py / report.py  # figures + Markdown/HTML/LaTeX report generation
+├── allocate.py      # checkpoint -> target-weights inference
+└── cli.py           # train / evaluate / sweep / fetch-data / matrix / report / allocate
 ```
 
-Train one experiment with the safe offline config:
+## Reproducibility
 
-```bash
-train --config configs/base.yaml
-```
+- Every run persists its resolved config, dataset splits, normalization statistics, per-episode
+  metrics, evaluation timeseries, and benchmark series under `runs/…`.
+- Checkpoints embed the config, feature-normalization stats, and universe (self-contained inference).
+- Seeds control python/numpy/torch, the replay buffer, env episode starts, and the synthetic generator.
+- The matrix runner is idempotent: interrupt and rerun; completed runs are skipped.
+- CI (GitHub Actions) runs lint + the network-free test suite on every push.
 
-Try real Yahoo Finance data only when your network path is healthy:
+## Limitations
 
-```bash
-train --config configs/yahoo.yaml
-```
+- **The committed data snapshot is synthetic** (see above) until `fetch-data` is rerun with egress.
+- No leverage or shorting; execution is one-day-ahead at close-to-close returns with linear costs —
+  no intraday slippage/market-impact modeling.
+- The ETF universe is hindsight-selected and survivorship-free by construction; single-name equity
+  universes would need delisting handling.
+- CPU-first: budgets are sized for laptop/CI hardware.
+- A REST serving layer and Docker image are deliberately out of scope for this PoC (the `allocate`
+  CLI is the product surface).
 
-Train from local downloaded prices:
+## Method notes
 
-```bash
-train --config configs/csv.yaml
-```
-
-Run the v2 tuned research config:
-
-```bash
-train --config configs/v2.yaml
-```
-
-Run v2 on local CSV data:
-
-```bash
-train --config configs/csv_v2.yaml
-```
-
-This writes a run directory under `runs/` containing:
-
-- `config.json`
-- `dataset/features.csv`, `dataset/returns.csv`, `dataset/prices.csv`
-- `training_metrics.csv`
-- `results.json`
-- `checkpoints/*.pt`
-- `tensorboard/` logs only when `training.tensorboard=true`
-
-If TensorBoard initialization is unstable on your machine, keep `training.tensorboard: false`. The main training loop, checkpoints, CSV metrics, and JSON summaries still work.
-
-## Evaluation
-
-Evaluate a trained checkpoint:
-
-```bash
-evaluate --config configs/base.yaml --checkpoint runs/<run>/checkpoints/episode_5.pt
-```
-
-V2 writes `checkpoints/best_validation.pt` whenever validation Sharpe improves. Prefer that checkpoint for test evaluation:
-
-```bash
-evaluate --config configs/v2.yaml --checkpoint runs/<run>/checkpoints/best_validation.pt
-```
-
-The benchmark suite includes:
-
-- Buy-and-hold equal weight
-- Periodic rebalance equal weight
-- Random policy sanity check
-
-Reported metrics:
-
-- Cumulative return
-- Annualized return
-- Volatility
-- Sharpe ratio
-- Maximum drawdown
-- Average turnover
-
-## Ablations
-
-Run the configured ablation sweep:
-
-```bash
-sweep --base-config configs/base.yaml --ablations configs/ablations.yaml
-```
-
-Included ablations:
-
-- Entropy on vs off
-- Low vs high transaction cost
-- Risk penalty off vs on
-- Short vs long observation window
-
-## Testing
-
-Run the test suite:
-
-```bash
-pytest
-```
-
-The suite covers:
-
-- Config merging
-- Feature engineering and split determinism
-- Weight normalization and environment invariants
-- Risk metric calculation
-- Training smoke test when `torch` is available
-
-## Experiment Table Template
-
-Use this structure in future reports or README updates once runs are complete:
-
-| Experiment | Sharpe | Max Drawdown | Volatility | Notes |
-| --- | ---: | ---: | ---: | --- |
-| SAC base | TBD | TBD | TBD | Default config |
-| SAC no entropy | TBD | TBD | TBD | `entropy_tuning=false` |
-| SAC high cost | TBD | TBD | TBD | `transaction_cost=0.005` |
-| Equal weight | TBD | TBD | TBD | Benchmark |
-
-## Reproducibility Notes
-
-- Seed all random generators through `experiment.seed`.
-- Persist every resolved config with the run output.
-- Keep raw cached prices and processed splits under versioned run directories.
-- Run comparisons on the same data span and ticker universe.
-- Prefer the `maxent-portfolio` Conda environment from [`environment.yml`](environment.yml) so Python and binary dependencies stay aligned.
-- Use `configs/csv.yaml` for reproducible real-data runs once you have downloaded adjusted close prices.
-
-## Known Limitations
-
-- No leverage or shorting support in v1.
-- Real-data quality, survivorship, corporate-action handling, and ticker-universe selection still matter; the CSV provider avoids live Yahoo failures but does not solve data quality.
-- The actor uses a simplex projection rather than a more specialized portfolio distribution.
-- Slippage, market impact, and realistic execution constraints are simplified.
-- The repo assumes CPU by default; TensorBoard remains opt-in because it has been unstable on this local macOS runtime.
-- Yahoo Finance access still depends on working outbound network and Yahoo endpoint availability; prefer cached or CSV data for repeatable experiments.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the module map, the Dirichlet-SAC and TQC math,
+the target-entropy derivation, and the full evaluation protocol.
