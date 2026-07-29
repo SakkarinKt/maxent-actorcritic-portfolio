@@ -69,6 +69,22 @@ def fetch_data_main() -> None:
     print(f"{args.output} (source={metadata['source']})")
 
 
+def matrix_main() -> None:
+    from .runner import run_matrix
+
+    parser = argparse.ArgumentParser(description="Run a variants x folds x seeds experiment matrix (resumable).")
+    parser.add_argument("--config", default="configs/matrix.yaml", help="Path to the matrix YAML config.")
+    parser.add_argument("--jobs", type=int, default=1, help="Parallel worker processes.")
+    parser.add_argument(
+        "--summarize-only", action="store_true", help="Skip training; only rebuild summary.csv/aggregate.json."
+    )
+    args = parser.parse_args()
+
+    setup_logging()
+    output_root = run_matrix(args.config, jobs=args.jobs, summarize_only=args.summarize_only)
+    print(output_root / "aggregate.json")
+
+
 def sweep_main() -> None:
     parser = argparse.ArgumentParser(description="Run ablations from the ablation config.")
     parser.add_argument("--base-config", default="configs/base.yaml", help="Path to the base YAML config.")

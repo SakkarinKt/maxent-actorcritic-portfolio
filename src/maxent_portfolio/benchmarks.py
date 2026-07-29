@@ -100,12 +100,128 @@ def random_policy(n_risky: int, seed: int) -> StrategyFn:
     return strategy
 
 
-def default_strategies(n_risky: int, rebalance_every: int, seed: int) -> dict[str, StrategyFn]:
-    return {
+def fixed_mix(tickers: list[str], allocations: dict[str, float], rebalance_every: int) -> StrategyFn:
+    """Constant-mix portfolio (e.g. 60/40), periodically rebalanced; remainder in cash."""
+    target = np.zeros(len(tickers) + 1, dtype=np.float64)
+    for ticker, allocation in allocations.items():
+        target[tickers.index(ticker)] = allocation
+    target[-1] = max(0.0, 1.0 - target[:-1].sum())
+
+    def strategy(step: int, dates: pd.Index, weights: np.ndarray, history: pd.DataFrame) -> np.ndarray | None:
+        return target if step % rebalance_every == 0 else None
+
+    return strategy
+
+
+def inverse_volatility(n_risky: int, vol_window: int = 63, rebalance_every: int = 21) -> StrategyFn:
+    """Risk-parity-style inverse-vol weights over trailing realized volatility."""
+    equal = np.zeros(n_risky + 1, dtype=np.float64)
+    equal[:-1] = 1.0 / n_risky
+
+    def strategy(step: int, dates: pd.Index, weights: np.ndarray, history: pd.DataFrame) -> np.ndarray | None:
+        if step % rebalance_every != 0:
+            return None
+        if len(history) < vol_window:
+            return equal
+        volatility = history.iloc[-vol_window:].std().to_numpy(dtype=np.float64)
+        inverse = 1.0 / np.clip(volatility, 1e-8, None)
+        target = np.zeros(n_risky + 1, dtype=np.float64)
+        target[:-1] = inverse / inverse.sum()
+        return target
+
+    return strategy
+
+
+def time_series_momentum(n_risky: int, momentum_window: int = 126, rebalance_every: int = 21) -> StrategyFn:
+    """Equal weight across assets with positive trailing momentum; all cash when none qualify."""
+    all_cash = np.zeros(n_risky + 1, dtype=np.float64)
+    all_cash[-1] = 1.0
+
+    def strategy(step: int, dates: pd.Index, weights: np.ndarray, history: pd.DataFrame) -> np.ndarray | None:
+        if step % rebalance_every != 0:
+            return None
+        if len(history) < momentum_window:
+            return all_cash
+        momentum = (1.0 + history.iloc[-momentum_window:]).prod() - 1.0
+        positive = (momentum > 0.0).to_numpy()
+        if not positive.any():
+            return all_cash
+        target = np.zeros(n_risky + 1, dtype=np.float64)
+        target[:-1][positive] = 1.0 / positive.sum()
+        return target
+
+    return strategy
+
+
+def naive_mean_variance(
+    n_risky: int,
+    lookback: int = 252,
+    shrinkage: float = 0.5,
+    max_weight: float = 0.4,
+    rebalance_every: int = 21,
+) -> StrategyFn:
+    """Deliberately naive long-only Markowitz: w ∝ clip(Σ̂⁻¹μ̂, 0), per-asset cap, rest in cash.
+
+    Σ̂ is shrunk toward its diagonal to keep the inverse stable without adding a
+    QP-solver dependency; this is a transparency baseline, not a tuned optimizer.
+    """
+    equal = np.zeros(n_risky + 1, dtype=np.float64)
+    equal[:-1] = 1.0 / n_risky
+
+    def strategy(step: int, dates: pd.Index, weights: np.ndarray, history: pd.DataFrame) -> np.ndarray | None:
+        if step % rebalance_every != 0:
+            return None
+        if len(history) < lookback:
+            return equal
+        window = history.iloc[-lookback:]
+        mu = window.mean().to_numpy(dtype=np.float64)
+        sigma = window.cov().to_numpy(dtype=np.float64)
+        sigma = (1.0 - shrinkage) * sigma + shrinkage * np.diag(np.diag(sigma))
+        sigma += 1e-8 * np.eye(n_risky)
+        raw = np.clip(np.linalg.solve(sigma, mu), 0.0, None)
+        if raw.sum() <= 1e-12:
+            all_cash = np.zeros(n_risky + 1, dtype=np.float64)
+            all_cash[-1] = 1.0
+            return all_cash
+        risky = np.minimum(raw / raw.sum(), max_weight)
+        target = np.zeros(n_risky + 1, dtype=np.float64)
+        target[:-1] = risky
+        target[-1] = 1.0 - risky.sum()
+        return target
+
+    return strategy
+
+
+def single_asset_buy_hold(tickers: list[str], ticker: str) -> StrategyFn:
+    target = np.zeros(len(tickers) + 1, dtype=np.float64)
+    target[tickers.index(ticker)] = 1.0
+
+    def strategy(step: int, dates: pd.Index, weights: np.ndarray, history: pd.DataFrame) -> np.ndarray | None:
+        return target if step == 0 else None
+
+    return strategy
+
+
+def default_strategies(
+    n_risky: int,
+    rebalance_every: int,
+    seed: int,
+    tickers: list[str] | None = None,
+) -> dict[str, StrategyFn]:
+    strategies = {
         "equal_weight_rebalanced": equal_weight_risky(n_risky, rebalance_every),
         "equal_weight_buy_hold": equal_weight_buy_hold(n_risky),
+        "inverse_volatility": inverse_volatility(n_risky, rebalance_every=rebalance_every),
+        "tsmom": time_series_momentum(n_risky, rebalance_every=rebalance_every),
+        "naive_mean_variance": naive_mean_variance(n_risky, rebalance_every=rebalance_every),
         "random_policy": random_policy(n_risky, seed),
     }
+    if tickers:
+        if "SPY" in tickers and "TLT" in tickers:
+            strategies["sixty_forty"] = fixed_mix(tickers, {"SPY": 0.6, "TLT": 0.4}, rebalance_every)
+        if "SPY" in tickers:
+            strategies["spy_buy_hold"] = single_asset_buy_hold(tickers, "SPY")
+    return strategies
 
 
 def run_benchmark_suite(
@@ -120,12 +236,16 @@ def run_benchmark_suite(
     """Run all benchmark strategies; returns (metrics by name, timeseries by name)."""
     n_risky = returns.shape[1]
     if strategies is None:
-        strategies = default_strategies(n_risky, rebalance_frequency, seed)
+        strategies = default_strategies(n_risky, rebalance_frequency, seed, tickers=list(returns.columns))
 
     metrics: dict[str, dict[str, float]] = {}
     timeseries: dict[str, pd.DataFrame] = {}
     for name, strategy in strategies.items():
         frame = simulate_strategy(returns, trading_index, strategy, cost_rate=cost_rate, rf_daily=rf_daily)
-        metrics[name] = compute_metrics(frame["net_return"].to_numpy(), frame["turnover"].to_numpy())
+        metrics[name] = compute_metrics(
+            frame["net_return"].to_numpy(),
+            frame["turnover"].to_numpy(),
+            gross_returns=frame["gross_return"].to_numpy(),
+        )
         timeseries[name] = frame
     return metrics, timeseries

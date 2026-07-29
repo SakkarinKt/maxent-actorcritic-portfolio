@@ -20,6 +20,7 @@ class ExperimentConfig(_StrictModel):
     name: str = "experiment"
     output_dir: str = "runs"
     seed: int = 7
+    exact_output_dir: bool = False
 
 
 class RegimeConfig(_StrictModel):

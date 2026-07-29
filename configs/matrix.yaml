@@ -1,0 +1,18 @@
+# Headline experiment matrix: meacd (Dirichlet + TQC) vs vanilla SAC,
+# 5 seeds x 5 walk-forward folds, identical data/env/evaluation rails.
+name: headline
+base_config: configs/base.yaml
+benchmark: equal_weight_rebalanced
+variants:
+  - name: meacd
+    overrides: {}
+  - name: vanilla
+    overrides:
+      agent:
+        policy_type: gaussian_softmax
+        critic_type: twin_q
+        hidden_dim: 128
+        layer_norm: false
+        target_entropy_scale: 1.0
+seeds: [0, 1, 2, 3, 4]
+folds: [0, 1, 2, 3, 4]

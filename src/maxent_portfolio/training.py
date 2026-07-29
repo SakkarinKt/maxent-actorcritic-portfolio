@@ -18,6 +18,8 @@ logger = get_logger(__name__)
 
 def build_run_dir(config: dict) -> Path:
     experiment = config["experiment"]
+    if experiment.get("exact_output_dir"):
+        return ensure_dir(Path(experiment["output_dir"]))
     base = Path(experiment["output_dir"]) / f"{experiment['name']}-{timestamp()}-seed{experiment['seed']}"
     return ensure_dir(base)
 
@@ -217,7 +219,11 @@ def evaluate_agent(agent: SACAgent, env: PortfolioEnv) -> tuple[dict[str, float]
         if terminated or truncated:
             break
     frame = pd.DataFrame(rows).set_index("date")
-    metrics = compute_metrics(frame["net_return"].to_numpy(), frame["turnover"].to_numpy())
+    metrics = compute_metrics(
+        frame["net_return"].to_numpy(),
+        frame["turnover"].to_numpy(),
+        gross_returns=frame["gross_return"].to_numpy(),
+    )
     return metrics, frame
 
 
