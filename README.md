@@ -63,8 +63,28 @@ files. Results below must be read as a **methodology validation** until then.
 ## Results
 
 <!-- RESULTS:BEGIN -->
-Results are generated, not hand-maintained: run the matrix and report (steps 3–4 above), then see
-`docs/results/` for the latest committed report.
+Latest committed campaign: **headline** — meacd (Dirichlet+TQC) vs vanilla SAC, 3 seeds × 5
+walk-forward folds (test years 2020–2024), everything net of costs on identical dates. Full report
+with figures: [`docs/results/report.md`](docs/results/report.md).
+
+| Variant | AnnRet | Vol | Sharpe (per-seed) | MaxDD | AnnTurn | PSR vs EW |
+|---|---|---|---|---|---|---|
+| meacd (Dirichlet+TQC) | −2.8% | 12.3% | −0.17 ± 0.05 | −27.5% | 15.4× | 0.44 |
+| vanilla SAC | −2.5% | 11.9% | −0.15 ± 0.02 | −27.1% | 14.5× | 0.45 |
+| equal-weight (benchmark) | −2.2% | 13.0% | −0.11 | −28.8% | 2.3× | — |
+| tsmom (best baseline) | +2.4% | 13.0% | +0.24 | −16.4% | 6.8× | — |
+
+**Honest read (pre-registered criteria):** on this *synthetic* snapshot the paired meacd-vs-vanilla
+ΔSharpe is −0.02 with 95% CI [−0.14, +0.08] — statistically indistinguishable — and both agents track
+the equal-weight portfolio minus their cost drag (~1.5%/yr). That is the *correct* outcome on data
+whose cross-section is unpredictable by construction: the repaired evaluation rails report a null
+instead of manufacturing an edge (the pre-fix pipeline, which compared validation vs test on different
+dates, gross of costs, through a mismatched eval network, would not have). Notably, time-series
+momentum *does* profit from the synthetic regime persistence — a temporal edge the agents did not
+discover at this budget, and a concrete hypothesis to test on real data. The entropy machinery itself
+behaved exactly as designed (policy entropy converged onto the −lgamma(K)−offset target with smooth
+temperature adaptation). **The scientific comparison on real markets is one `fetch-data` + one
+`matrix` command away.**
 <!-- RESULTS:END -->
 
 ## Configuration
