@@ -85,6 +85,14 @@ discover at this budget, and a concrete hypothesis to test on real data. The ent
 behaved exactly as designed (policy entropy converged onto the −lgamma(K)−offset target with smooth
 temperature adaptation). **The scientific comparison on real markets is one `fetch-data` + one
 `matrix` command away.**
+
+**Ablations** ([`docs/results/ablations/report.md`](docs/results/ablations/report.md), fold 2022, 2
+seeds): the single decisive factor is the **maximum-entropy term itself** — with `entropy_off`
+(exact α = 0) the agent collapses from Sharpe ≈ +0.41 to +0.10 with 25× the across-seed variance,
+double the volatility, and −31% vs −13.5% max drawdown. Policy family (Dirichlet vs
+Gaussian-softmax), critic family (TQC vs twin-Q), entropy-target offset, and window size are all
+second-order on this data; doubling transaction costs to 20 bps shaves ~0.03 Sharpe. In short:
+*max-ent regularization is what buys stability and risk control here.*
 <!-- RESULTS:END -->
 
 ## Configuration
