@@ -85,6 +85,27 @@ def matrix_main() -> None:
     print(output_root / "aggregate.json")
 
 
+def report_main() -> None:
+    from .report import generate_matrix_report, generate_run_report
+
+    parser = argparse.ArgumentParser(description="Generate the paper-style report (Markdown + HTML + LaTeX tables).")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--matrix-dir", default=None, help="Matrix output root (contains aggregate.json).")
+    source.add_argument("--run-dir", default=None, help="Single run directory (contains results.json).")
+    parser.add_argument("--output", default=None, help="Report output directory (default: reports/<name>).")
+    parser.add_argument("--title", default=None, help="Report title override (matrix mode).")
+    args = parser.parse_args()
+
+    setup_logging()
+    if args.matrix_dir:
+        output = args.output or Path("reports") / Path(args.matrix_dir).name
+        result = generate_matrix_report(args.matrix_dir, output, title=args.title)
+    else:
+        output = args.output or Path("reports") / Path(args.run_dir).name
+        result = generate_run_report(args.run_dir, output)
+    print(result / "report.html")
+
+
 def sweep_main() -> None:
     parser = argparse.ArgumentParser(description="Run ablations from the ablation config.")
     parser.add_argument("--base-config", default="configs/base.yaml", help="Path to the base YAML config.")
