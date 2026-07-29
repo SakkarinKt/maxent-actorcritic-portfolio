@@ -33,27 +33,33 @@ environment:
   initial_cash: 1.0
 
 agent:
-  policy_type: gaussian_softmax
-  critic_type: twin_q
-  hidden_dim: 128
+  policy_type: dirichlet
+  critic_type: tqc
+  hidden_dim: 256
+  n_critics: 3
+  n_quantiles: 25
+  drop_per_critic: 2
+  layer_norm: true
+  min_concentration: 1.0
+  max_concentration: 10000.0
   gamma: 0.99
   tau: 0.005
   actor_lr: 0.0003
   critic_lr: 0.0003
   alpha_lr: 0.0003
-  batch_size: 64
+  batch_size: 256
   replay_size: 100000
-  warmup_steps: 256
+  warmup_steps: 512
   updates_per_step: 1
   entropy_tuning: true
   alpha: 0.2
-  target_entropy_scale: 1.0
+  target_entropy_offset: 1.0
 
 training:
-  episodes: 20
+  episodes: 80
   max_steps_per_episode: 512
   eval_every: 1
-  checkpoint_every: 5
+  checkpoint_every: 10
   device: "cpu"
   tensorboard: true
 

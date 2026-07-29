@@ -74,6 +74,33 @@ def compute_target_entropy(config: SACConfig) -> float:
     return -config.target_entropy_scale * config.action_dim
 
 
+def truncated_target_atoms(atoms: torch.Tensor, drop_per_critic: int) -> torch.Tensor:
+    """Pool (B, N, M) target atoms, sort ascending, drop the top ``drop_per_critic * N``."""
+    batch, n_critics, n_quantiles = atoms.shape
+    pooled, _ = atoms.reshape(batch, n_critics * n_quantiles).sort(dim=1)
+    keep = n_critics * n_quantiles - drop_per_critic * n_critics
+    if keep <= 0:
+        raise ValueError("drop_per_critic is too large: no target atoms would remain")
+    return pooled[:, :keep]
+
+
+def quantile_huber_loss(current_atoms: torch.Tensor, target_atoms: torch.Tensor, kappa: float = 1.0) -> torch.Tensor:
+    """Quantile Huber loss between per-critic predicted atoms and pooled targets.
+
+    current_atoms: (B, N, M) at fixed fractions tau_m = (2m+1)/(2M);
+    target_atoms: (B, K). Loss is averaged over critics, atoms, and targets.
+    """
+    batch, n_critics, n_quantiles = current_atoms.shape
+    taus = (2.0 * torch.arange(n_quantiles, device=current_atoms.device, dtype=current_atoms.dtype) + 1.0) / (
+        2.0 * n_quantiles
+    )
+    delta = target_atoms[:, None, None, :] - current_atoms[:, :, :, None]  # (B, N, M, K)
+    abs_delta = delta.abs()
+    huber = torch.where(abs_delta <= kappa, 0.5 * delta.pow(2), kappa * (abs_delta - 0.5 * kappa))
+    weight = (taus[None, None, :, None] - (delta < 0.0).to(delta.dtype)).abs()
+    return (weight * huber).mean()
+
+
 def build_policy(config: SACConfig) -> nn.Module:
     if config.policy_type == "gaussian_softmax":
         return GaussianPolicy(config.state_dim, config.action_dim, config.hidden_dim)
@@ -252,7 +279,43 @@ class SACAgent:
         dones: torch.Tensor,
         alpha: torch.Tensor,
     ) -> tuple[float, float, torch.Tensor]:
-        raise NotImplementedError("TQC critics land in the RL-core phase")
+        """Truncated Quantile Critics update (Kuznetsov et al. 2020).
+
+        Target: pool all N*M target-critic atoms for a' ~ pi(s'), sort, drop the
+        top ``drop_per_critic * N`` (overestimation control), then Bellman-map the
+        kept atoms. Critic loss: quantile Huber between each critic's M predicted
+        atoms (at fixed fractions) and every kept target atom. Actor maximizes the
+        mean over all atoms of all critics.
+        """
+        with torch.no_grad():
+            next_actions, next_log_prob, _ = self.actor.sample(next_states)
+            next_atoms = torch.stack(
+                [critic(next_states, next_actions) for critic in self.target_critics], dim=1
+            )  # (B, N, M)
+            kept = truncated_target_atoms(next_atoms, self.config.drop_per_critic)  # (B, K)
+            target_atoms = rewards + (1.0 - dones) * self.config.gamma * (kept - alpha * next_log_prob)
+
+        current_atoms = torch.stack([critic(states, actions) for critic in self.critics], dim=1)  # (B, N, M)
+        critic_loss = quantile_huber_loss(current_atoms, target_atoms)
+        self.critic_optimizer.zero_grad()
+        critic_loss.backward()
+        nn.utils.clip_grad_norm_(self.critics.parameters(), self.config.max_grad_norm)
+        self.critic_optimizer.step()
+
+        for parameter in self.critics.parameters():
+            parameter.requires_grad_(False)
+        new_actions, log_prob, _ = self.actor.sample(states)
+        new_atoms = torch.stack([critic(states, new_actions) for critic in self.critics], dim=1)
+        q_new = new_atoms.mean(dim=(1, 2), keepdim=False).unsqueeze(-1)  # (B, 1)
+        actor_loss = (alpha * log_prob - q_new).mean()
+        self.actor_optimizer.zero_grad()
+        actor_loss.backward()
+        nn.utils.clip_grad_norm_(self.actor.parameters(), self.config.max_grad_norm)
+        self.actor_optimizer.step()
+        for parameter in self.critics.parameters():
+            parameter.requires_grad_(True)
+
+        return float(critic_loss.item()), float(actor_loss.item()), log_prob
 
     def save(self, destination: str | Path, metadata: dict | None = None) -> None:
         path = Path(destination)

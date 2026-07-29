@@ -68,10 +68,83 @@ class GaussianPolicy(nn.Module):
         return torch.softmax(torch.tanh(mean), dim=-1)
 
 
+class DirichletPolicy(nn.Module):
+    """Dirichlet policy: the maximum-entropy-correct distribution on the simplex.
+
+    The actor outputs concentration parameters ``alpha(s) = min_concentration +
+    softplus(head(s))`` (clamped at ``max_concentration``), giving an exact,
+    reparameterized density over portfolio weight vectors — so the SAC entropy
+    term regularizes the actual emitted action, unlike the tanh-softmax
+    projection. With ``min_concentration >= 1`` the density is bounded and the
+    mode is interior, while large relative concentrations still push the mean
+    arbitrarily close to a corner allocation.
+    """
+
+    def __init__(
+        self,
+        state_dim: int,
+        action_dim: int,
+        hidden_dim: int,
+        min_concentration: float = 1.0,
+        max_concentration: float = 1.0e4,
+    ) -> None:
+        super().__init__()
+        if min_concentration <= 0.0:
+            raise ValueError("min_concentration must be > 0 for a valid Dirichlet")
+        self.backbone = MLP(state_dim, hidden_dim, hidden_dim)
+        self.head = nn.Linear(hidden_dim, action_dim)
+        self.min_concentration = float(min_concentration)
+        self.max_concentration = float(max_concentration)
+
+    def forward(self, states: torch.Tensor) -> torch.Tensor:
+        raw = self.head(self.backbone(states))
+        concentration = self.min_concentration + nn.functional.softplus(raw)
+        return concentration.clamp(max=self.max_concentration)
+
+    def _distribution(self, states: torch.Tensor) -> torch.distributions.Dirichlet:
+        return torch.distributions.Dirichlet(self(states))
+
+    def sample(self, states: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        distribution = self._distribution(states)
+        action = distribution.rsample()
+        # guard against float underflow at the simplex boundary before log_prob
+        action = action.clamp_min(1e-8)
+        action = action / action.sum(dim=-1, keepdim=True)
+        log_prob = distribution.log_prob(action).unsqueeze(-1)
+        return action, log_prob, distribution.concentration
+
+    def entropy(self, states: torch.Tensor) -> torch.Tensor:
+        return self._distribution(states).entropy()
+
+    def deterministic_action(self, states: torch.Tensor) -> torch.Tensor:
+        concentration = self(states)
+        return concentration / concentration.sum(dim=-1, keepdim=True)
+
+
 class QNetwork(nn.Module):
     def __init__(self, state_dim: int, action_dim: int, hidden_dim: int) -> None:
         super().__init__()
         self.model = MLP(state_dim + action_dim, hidden_dim, 1)
+
+    def forward(self, states: torch.Tensor, actions: torch.Tensor) -> torch.Tensor:
+        return self.model(torch.cat([states, actions], dim=-1))
+
+
+class QuantileQNetwork(nn.Module):
+    """Distributional critic emitting M quantile atoms of the return distribution."""
+
+    def __init__(
+        self,
+        state_dim: int,
+        action_dim: int,
+        hidden_dim: int,
+        n_quantiles: int = 25,
+        layer_norm: bool = True,
+        dropout: float = 0.0,
+    ) -> None:
+        super().__init__()
+        self.n_quantiles = n_quantiles
+        self.model = MLP(state_dim + action_dim, hidden_dim, n_quantiles, layer_norm=layer_norm, dropout=dropout)
 
     def forward(self, states: torch.Tensor, actions: torch.Tensor) -> torch.Tensor:
         return self.model(torch.cat([states, actions], dim=-1))
