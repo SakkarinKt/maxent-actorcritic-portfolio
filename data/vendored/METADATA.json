@@ -1,0 +1,29 @@
+{
+  "source": "synthetic",
+  "synthetic": true,
+  "tickers": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "EFA",
+    "EEM",
+    "TLT",
+    "IEF",
+    "LQD",
+    "GLD",
+    "DBC"
+  ],
+  "start": "2010-01-01",
+  "end": "2024-12-31",
+  "rows": 3913,
+  "fetched_at": "2026-07-29T05:58:26.175746+00:00",
+  "seed": 2024,
+  "source_errors": {
+    "yahoo": "Yahoo returned an empty frame",
+    "stooq": "<urlopen error Tunnel connection failed: 403 Forbidden>"
+  },
+  "checksums": {
+    "prices.csv": "b426b05a99a36b291f37b3a7dbcf76995f1ba5ae7aa637acb817d29d33dcc266",
+    "aux.csv": "87c0814533605580225e8627a91e33ae154f139acf8bf024e9c9dcbf7131b726"
+  }
+}

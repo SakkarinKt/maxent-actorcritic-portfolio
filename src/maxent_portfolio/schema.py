@@ -68,6 +68,7 @@ class DataConfig(_StrictModel):
     synthetic: SyntheticConfig = SyntheticConfig()
     csv: CsvConfig | None = None
     walk_forward: WalkForwardConfig | None = None
+    fold_index: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _check_ratios(self) -> DataConfig:

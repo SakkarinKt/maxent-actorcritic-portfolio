@@ -12,10 +12,13 @@ from .utils import save_json
 def train_main() -> None:
     parser = argparse.ArgumentParser(description="Train the max-entropy actor-critic portfolio agent.")
     parser.add_argument("--config", default="configs/base.yaml", help="Path to the base YAML config.")
+    parser.add_argument("--fold", type=int, default=None, help="Walk-forward fold index override.")
     args = parser.parse_args()
 
     setup_logging()
     config = load_config(args.config)
+    if args.fold is not None:
+        config["data"]["fold_index"] = args.fold
     result = train_experiment(config)
     print(result["run_dir"])
 
@@ -35,6 +38,35 @@ def evaluate_main() -> None:
         save_json(metrics, output_path)
         timeseries.to_csv(output_path.with_suffix(".timeseries.csv"))
     print(metrics)
+
+
+def fetch_data_main() -> None:
+    from .data_vendor import UNIVERSE_10, vendor_data
+
+    parser = argparse.ArgumentParser(description="Fetch (or synthesize) the vendored market-data snapshot.")
+    parser.add_argument("--output", default="data/vendored", help="Directory for the snapshot files.")
+    parser.add_argument("--start", default="2010-01-01", help="Start date (YYYY-MM-DD).")
+    parser.add_argument("--end", default="2024-12-31", help="End date (YYYY-MM-DD).")
+    parser.add_argument("--tickers", default=",".join(UNIVERSE_10), help="Comma-separated ticker list.")
+    parser.add_argument(
+        "--source",
+        default="auto",
+        choices=["auto", "yahoo", "stooq", "synthetic"],
+        help="Data source; auto tries yahoo, then stooq, then a labeled synthetic snapshot.",
+    )
+    parser.add_argument("--seed", type=int, default=2024, help="Seed for the synthetic fallback.")
+    args = parser.parse_args()
+
+    setup_logging()
+    metadata = vendor_data(
+        output_dir=args.output,
+        tickers=[ticker.strip() for ticker in args.tickers.split(",") if ticker.strip()],
+        start=args.start,
+        end=args.end,
+        source=args.source,
+        seed=args.seed,
+    )
+    print(f"{args.output} (source={metadata['source']})")
 
 
 def sweep_main() -> None:
