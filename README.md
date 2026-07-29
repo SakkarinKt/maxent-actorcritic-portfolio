@@ -226,7 +226,7 @@ Use this structure in future reports or README updates once runs are complete:
 - Persist every resolved config with the run output.
 - Keep raw cached prices and processed splits under versioned run directories.
 - Run comparisons on the same data span and ticker universe.
-- Prefer the `maxent-portfolio` Conda environment from [`environment.yml`](/Users/whitesee/Documents/Side Project/maxent-actorcritic-portfolio/environment.yml) so Python and binary dependencies stay aligned.
+- Prefer the `maxent-portfolio` Conda environment from [`environment.yml`](environment.yml) so Python and binary dependencies stay aligned.
 - Use `configs/csv.yaml` for reproducible real-data runs once you have downloaded adjusted close prices.
 
 ## Known Limitations

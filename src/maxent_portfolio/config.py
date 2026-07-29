@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any
 
 import yaml
 
-
-ConfigDict = Dict[str, Any]
+ConfigDict = dict[str, Any]
 
 
 def load_config(path: str | Path) -> ConfigDict:
@@ -28,13 +28,13 @@ def deep_merge(base: ConfigDict, overrides: ConfigDict) -> ConfigDict:
     return merged
 
 
-def load_sweep_configs(base_path: str | Path, ablations_path: str | Path) -> List[ConfigDict]:
+def load_sweep_configs(base_path: str | Path, ablations_path: str | Path) -> list[ConfigDict]:
     base = load_config(base_path)
     ablations = load_config(ablations_path).get("ablations", [])
     if not isinstance(ablations, Iterable):
         raise ValueError("Ablations config must contain an iterable under 'ablations'")
 
-    configs: List[ConfigDict] = []
+    configs: list[ConfigDict] = []
     for ablation in ablations:
         if not isinstance(ablation, dict) or "name" not in ablation:
             raise ValueError("Each ablation must be a mapping with a 'name'")

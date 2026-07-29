@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List
 
 import numpy as np
 import pandas as pd
@@ -9,18 +8,21 @@ import pandas as pd
 from .benchmarks import run_benchmark_suite
 from .data import DatasetBundle, persist_splits, prepare_dataset
 from .env import PortfolioEnv
+from .log import get_logger
 from .metrics import compute_metrics
 from .sac import SACAgent, SACConfig
 from .utils import ensure_dir, save_json, serialize_config, set_seed, timestamp
 
+logger = get_logger(__name__)
 
-def build_run_dir(config: Dict) -> Path:
+
+def build_run_dir(config: dict) -> Path:
     experiment = config["experiment"]
     base = Path(experiment["output_dir"]) / f"{experiment['name']}-{timestamp()}-seed{experiment['seed']}"
     return ensure_dir(base)
 
 
-def train_experiment(config: Dict) -> Dict:
+def train_experiment(config: dict) -> dict:
     _ensure_torch_available()
     seed = config["experiment"]["seed"]
     set_seed(seed)
@@ -54,11 +56,11 @@ def train_experiment(config: Dict) -> Dict:
     log_dir = run_dir / "tensorboard" if config["training"].get("tensorboard", False) else None
     agent = SACAgent(sac_config, seed=seed, log_dir=log_dir)
 
-    training_rows: List[Dict] = []
+    training_rows: list[dict] = []
     episodes = config["training"]["episodes"]
     max_steps = config["training"]["max_steps_per_episode"]
     best_validation_metric = -np.inf
-    best_validation_metrics: Dict[str, float] | None = None
+    best_validation_metrics: dict[str, float] | None = None
     best_episode = -1
     selection_metric = config["training"].get("selection_metric", "sharpe")
 
@@ -84,7 +86,9 @@ def train_experiment(config: Dict) -> Dict:
             if done:
                 break
 
-        metrics = compute_metrics(np.asarray(episode_returns, dtype=np.float32), np.asarray(episode_turnover, dtype=np.float32))
+        metrics = compute_metrics(
+            np.asarray(episode_returns, dtype=np.float32), np.asarray(episode_turnover, dtype=np.float32)
+        )
         row = {"episode": episode, "episode_reward": episode_reward, **metrics}
         if update_metrics is not None:
             row.update(update_metrics)
@@ -104,6 +108,14 @@ def train_experiment(config: Dict) -> Dict:
                 agent.save(run_dir / "checkpoints" / "best_validation.pt")
 
         pd.DataFrame(training_rows).to_csv(run_dir / "training_metrics.csv", index=False)
+        logger.info(
+            "episode %d/%d reward=%.4f sharpe=%.3f val_sharpe=%s",
+            episode + 1,
+            episodes,
+            episode_reward,
+            metrics.get("sharpe", float("nan")),
+            f"{row.get('validation_sharpe'):.3f}" if row.get("validation_sharpe") is not None else "n/a",
+        )
 
     training_df = pd.DataFrame(training_rows)
     training_df.to_csv(run_dir / "training_metrics.csv", index=False)
@@ -126,7 +138,7 @@ def train_experiment(config: Dict) -> Dict:
     return results
 
 
-def evaluate_saved_model(config: Dict, checkpoint_path: str | Path) -> Dict:
+def evaluate_saved_model(config: dict, checkpoint_path: str | Path) -> dict:
     _ensure_torch_available()
     seed = config["experiment"]["seed"]
     set_seed(seed)
@@ -137,7 +149,7 @@ def evaluate_saved_model(config: Dict, checkpoint_path: str | Path) -> Dict:
     return evaluate_agent(policy, test_env)
 
 
-def evaluate_agent(agent: SACAgent, env: PortfolioEnv) -> Dict[str, float]:
+def evaluate_agent(agent: SACAgent, env: PortfolioEnv) -> dict[str, float]:
     state, _ = env.reset()
     returns = []
     turnover = []
@@ -153,18 +165,15 @@ def evaluate_agent(agent: SACAgent, env: PortfolioEnv) -> Dict[str, float]:
 
 
 class NumpyActorPolicy:
-    def __init__(self, actor_state: Dict[str, np.ndarray]) -> None:
+    def __init__(self, actor_state: dict[str, np.ndarray]) -> None:
         self.actor_state = actor_state
 
     @classmethod
-    def from_checkpoint(cls, checkpoint_path: str | Path) -> "NumpyActorPolicy":
+    def from_checkpoint(cls, checkpoint_path: str | Path) -> NumpyActorPolicy:
         import torch
 
         payload = torch.load(checkpoint_path, map_location="cpu")
-        actor_state = {
-            key: value.detach().cpu().numpy().astype(np.float32)
-            for key, value in payload["actor"].items()
-        }
+        actor_state = {key: value.detach().cpu().numpy().astype(np.float32) for key, value in payload["actor"].items()}
         return cls(actor_state)
 
     def act(self, state: np.ndarray, deterministic: bool = True) -> np.ndarray:
@@ -189,7 +198,7 @@ def _softmax(values: np.ndarray) -> np.ndarray:
     return exp_values / np.clip(exp_values.sum(), a_min=1e-8, a_max=None)
 
 
-def make_env(dataset: DatasetBundle, config: Dict, split: str) -> PortfolioEnv:
+def make_env(dataset: DatasetBundle, config: dict, split: str) -> PortfolioEnv:
     env_cfg = config["environment"]
     return PortfolioEnv(
         features=dataset.features,
@@ -213,4 +222,6 @@ def _ensure_torch_available() -> None:
     try:
         import torch  # noqa: F401
     except ImportError as exc:  # pragma: no cover - depends on external environment
-        raise ImportError("torch is required to train or evaluate the SAC agent. Install project dependencies first.") from exc
+        raise ImportError(
+            "torch is required to train or evaluate the SAC agent. Install project dependencies first."
+        ) from exc

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Dict
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -19,7 +17,7 @@ def sample_prices() -> pd.DataFrame:
 
 
 @pytest.fixture
-def base_config(tmp_path) -> Dict:
+def base_config(tmp_path) -> dict:
     return {
         "experiment": {"name": "test", "output_dir": str(tmp_path / "runs"), "seed": 7},
         "data": {

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List
 
 import numpy as np
 import pandas as pd
@@ -20,13 +19,13 @@ class DatasetBundle:
     features: pd.DataFrame
     returns: pd.DataFrame
     prices: pd.DataFrame
-    splits: Dict[str, pd.Index]
-    feature_columns: List[str]
-    tickers: List[str]
+    splits: dict[str, pd.Index]
+    feature_columns: list[str]
+    tickers: list[str]
 
 
 def download_yahoo_data(
-    tickers: List[str],
+    tickers: list[str],
     start_date: str,
     end_date: str,
     cache_dir: str | Path,
@@ -55,7 +54,7 @@ def download_yahoo_data(
     return raw
 
 
-def prepare_dataset(config: Dict) -> DatasetBundle:
+def prepare_dataset(config: dict) -> DatasetBundle:
     data_cfg = config["data"]
     provider = data_cfg.get("provider", "yahoo")
     if provider == "synthetic":
@@ -112,7 +111,7 @@ def _extract_close_prices(prices_multi: pd.DataFrame) -> pd.DataFrame:
     return close_prices.astype(float)
 
 
-def load_csv_prices(data_cfg: Dict) -> pd.DataFrame:
+def load_csv_prices(data_cfg: dict) -> pd.DataFrame:
     csv_cfg = data_cfg.get("csv", {})
     tickers = list(data_cfg["tickers"])
     date_column = csv_cfg.get("date_column", "Date")
@@ -124,8 +123,7 @@ def load_csv_prices(data_cfg: Dict) -> pd.DataFrame:
         missing = [ticker for ticker in tickers if ticker not in frame.columns]
         if missing:
             raise ValueError(
-                "Wide CSV data must contain one close-price column per ticker. "
-                f"Missing columns: {missing}"
+                f"Wide CSV data must contain one close-price column per ticker. Missing columns: {missing}"
             )
         prices = frame[tickers]
     elif "files" in csv_cfg:
@@ -179,7 +177,7 @@ def normalize_features(features: pd.DataFrame, train_index: pd.Index) -> pd.Data
     return ((features - mean) / std).replace([np.inf, -np.inf], 0.0).fillna(0.0)
 
 
-def split_index(index: pd.Index, train_ratio: float, val_ratio: float) -> Dict[str, pd.Index]:
+def split_index(index: pd.Index, train_ratio: float, val_ratio: float) -> dict[str, pd.Index]:
     total = len(index)
     if total < 3:
         raise ValueError("Need at least 3 rows to create train/val/test splits")
@@ -202,11 +200,11 @@ def persist_splits(dataset: DatasetBundle, destination: str | Path) -> None:
 
 
 def generate_synthetic_prices(
-    tickers: List[str],
+    tickers: list[str],
     start_date: str,
     periods: int,
-    annual_drift: List[float] | None,
-    annual_volatility: List[float] | None,
+    annual_drift: list[float] | None,
+    annual_volatility: list[float] | None,
     start_price: float,
     seed: int,
 ) -> pd.DataFrame:
@@ -219,7 +217,7 @@ def generate_synthetic_prices(
     dt = 1.0 / 252.0
     index = pd.bdate_range(start=start_date, periods=periods)
     prices = {}
-    for ticker, drift, volatility in zip(tickers, annual_drift, annual_volatility):
+    for ticker, drift, volatility in zip(tickers, annual_drift, annual_volatility, strict=False):
         shocks = rng.normal(loc=0.0, scale=np.sqrt(dt), size=periods)
         log_returns = (drift - 0.5 * volatility**2) * dt + volatility * shocks
         path = start_price * np.exp(np.cumsum(log_returns))

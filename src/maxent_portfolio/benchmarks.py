@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Dict
-
 import numpy as np
 import pandas as pd
 
@@ -9,13 +7,17 @@ from .env import normalize_weights
 from .metrics import compute_metrics
 
 
-def run_benchmark_suite(returns: pd.DataFrame, rebalance_frequency: int = 5, seed: int = 7) -> Dict[str, Dict[str, float]]:
+def run_benchmark_suite(
+    returns: pd.DataFrame, rebalance_frequency: int = 5, seed: int = 7
+) -> dict[str, dict[str, float]]:
     rng = np.random.default_rng(seed)
     n_assets = returns.shape[1] + 1
     equal_weights = np.ones(n_assets, dtype=np.float32) / n_assets
 
     buy_hold_returns, buy_hold_turnover = _simulate_fixed_weights(returns, equal_weights, rebalance_every=None)
-    periodic_returns, periodic_turnover = _simulate_fixed_weights(returns, equal_weights, rebalance_every=rebalance_frequency)
+    periodic_returns, periodic_turnover = _simulate_fixed_weights(
+        returns, equal_weights, rebalance_every=rebalance_frequency
+    )
     random_weights = np.stack([normalize_weights(rng.normal(size=n_assets)) for _ in range(len(returns))])
     random_returns = np.sum(random_weights[:, :-1] * returns.to_numpy(dtype=np.float32), axis=1)
     random_turnover = np.abs(np.diff(random_weights, axis=0)).sum(axis=1)

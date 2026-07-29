@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional
 
 import numpy as np
 
@@ -73,7 +72,9 @@ class SACAgent:
             self.alpha_optimizer = None
 
         self.replay_buffer = ReplayBuffer(config.replay_size, seed=seed)
-        self.writer = SummaryWriter(log_dir=str(log_dir)) if (SummaryWriter is not None and log_dir is not None) else None
+        self.writer = (
+            SummaryWriter(log_dir=str(log_dir)) if (SummaryWriter is not None and log_dir is not None) else None
+        )
         self.global_step = 0
 
     @property
@@ -90,7 +91,7 @@ class SACAgent:
                 action, _, _ = self.actor.sample(state_tensor)
         return action.squeeze(0).cpu().numpy()
 
-    def update(self) -> Optional[Dict[str, float]]:
+    def update(self) -> dict[str, float] | None:
         if len(self.replay_buffer) < max(self.config.batch_size, self.config.warmup_steps):
             return None
 
@@ -104,7 +105,9 @@ class SACAgent:
         with torch.no_grad():
             next_actions, next_log_prob, _ = self.actor.sample(next_states)
             target_q = torch.min(self.target_q1(next_states, next_actions), self.target_q2(next_states, next_actions))
-            target_value = rewards + (1.0 - dones) * self.config.gamma * (target_q - self.alpha.detach() * next_log_prob)
+            target_value = rewards + (1.0 - dones) * self.config.gamma * (
+                target_q - self.alpha.detach() * next_log_prob
+            )
 
         q1_loss = nn.functional.mse_loss(self.q1(states, actions), target_value)
         q2_loss = nn.functional.mse_loss(self.q2(states, actions), target_value)
@@ -173,10 +176,10 @@ class SACAgent:
         self.global_step = int(payload.get("global_step", 0))
 
     def _soft_update(self, source: nn.Module, target: nn.Module) -> None:
-        for target_param, source_param in zip(target.parameters(), source.parameters()):
+        for target_param, source_param in zip(target.parameters(), source.parameters(), strict=True):
             target_param.data.copy_(target_param.data * (1.0 - self.config.tau) + source_param.data * self.config.tau)
 
-    def _copy_state_dict(self, module: nn.Module, state_dict: Dict[str, torch.Tensor]) -> None:
+    def _copy_state_dict(self, module: nn.Module, state_dict: dict[str, torch.Tensor]) -> None:
         with torch.no_grad():
             own_state = module.state_dict()
             for key, value in state_dict.items():

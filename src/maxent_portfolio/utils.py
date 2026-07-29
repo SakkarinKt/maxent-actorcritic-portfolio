@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 import random
 from dataclasses import asdict, is_dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 
@@ -34,17 +34,17 @@ def ensure_dir(path: str | Path) -> Path:
 
 
 def timestamp() -> str:
-    return datetime.utcnow().strftime("%Y%m%d-%H%M%S")
+    return datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
 
 
-def serialize_config(config: Dict[str, Any], destination: str | Path) -> None:
+def serialize_config(config: dict[str, Any], destination: str | Path) -> None:
     path = Path(destination)
     ensure_dir(path.parent)
     with path.open("w", encoding="utf-8") as handle:
         json.dump(_json_safe(config), handle, indent=2, sort_keys=True)
 
 
-def save_json(payload: Dict[str, Any], destination: str | Path) -> None:
+def save_json(payload: dict[str, Any], destination: str | Path) -> None:
     path = Path(destination)
     ensure_dir(path.parent)
     with path.open("w", encoding="utf-8") as handle:

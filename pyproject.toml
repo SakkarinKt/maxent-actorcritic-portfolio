@@ -4,30 +4,38 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "maxent-actorcritic-portfolio"
-version = "0.1.0"
-description = "Research MVP for maximum-entropy actor-critic portfolio allocation."
+version = "0.2.0"
+description = "Maximum-entropy actor-critic portfolio allocation: Dirichlet-SAC with truncated-quantile critics, walk-forward evaluation, and paper-style reporting."
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
-authors = [{ name = "Codex" }]
+authors = [{ name = "SakkarinKt" }]
 dependencies = [
-  "numpy>=1.26,<2.0",
-  "pandas>=2.1,<2.3",
+  "numpy>=1.26,<2.3",
+  "pandas>=2.1,<2.4",
   "PyYAML>=6.0",
   "yfinance>=0.2.41,<0.2.54",
-  "gymnasium>=0.29,<1.1",
-  "torch>=2.2,<2.4",
-  "tensorboard>=2.16,<2.19",
+  "gymnasium>=0.29,<1.2",
+  "torch>=2.2,<2.6",
+  "tensorboard>=2.16,<2.20",
+  "matplotlib>=3.8",
+  "pydantic>=2.6",
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=7.1",
+  "ruff>=0.4",
+  "pre-commit>=3.5",
 ]
 
 [project.scripts]
 train = "maxent_portfolio.cli:train_main"
 evaluate = "maxent_portfolio.cli:evaluate_main"
 sweep = "maxent_portfolio.cli:sweep_main"
+fetch-data = "maxent_portfolio.cli:fetch_data_main"
+matrix = "maxent_portfolio.cli:matrix_main"
+report = "maxent_portfolio.cli:report_main"
+allocate = "maxent_portfolio.cli:allocate_main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
@@ -37,3 +45,14 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+  "slow: long-running integration tests (deselect with '-m \"not slow\"')",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["src/maxent_actorcritic_portfolio.egg-info"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

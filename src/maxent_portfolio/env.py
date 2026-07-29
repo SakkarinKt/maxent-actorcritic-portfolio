@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Tuple
 
 import numpy as np
 import pandas as pd
@@ -39,7 +38,7 @@ class PortfolioStep:
     reward: float
     terminated: bool
     truncated: bool
-    info: Dict
+    info: dict
 
 
 class PortfolioEnv(gym.Env):
@@ -90,9 +89,9 @@ class PortfolioEnv(gym.Env):
         self.peak_portfolio_value = self.initial_cash
         self.weights = np.zeros(self.n_assets, dtype=np.float32)
         self.weights[-1] = 1.0
-        self.history: list[Dict] = []
+        self.history: list[dict] = []
 
-    def reset(self, *, seed: int | None = None, options: Dict | None = None) -> Tuple[np.ndarray, Dict]:
+    def reset(self, *, seed: int | None = None, options: dict | None = None) -> tuple[np.ndarray, dict]:
         if seed is not None:
             self.random_state = np.random.default_rng(seed)
         self.current_step = self.window_size
@@ -103,7 +102,7 @@ class PortfolioEnv(gym.Env):
         self.history = []
         return self._get_observation(), self._info(0.0, 0.0, 0.0)
 
-    def step(self, action: np.ndarray) -> Tuple[np.ndarray, float, bool, bool, Dict]:
+    def step(self, action: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict]:
         target_weights = normalize_weights(action)
         target_weights = apply_risk_budget(target_weights, self.max_risky_weight)
         if self.action_blend < 1.0:
@@ -146,7 +145,7 @@ class PortfolioEnv(gym.Env):
         window = self.features.iloc[self.current_step - self.window_size : self.current_step].to_numpy(dtype=np.float32)
         return np.concatenate([window.reshape(-1), self.weights.astype(np.float32)], axis=0)
 
-    def _info(self, portfolio_return: float, trading_cost: float, turnover: float) -> Dict:
+    def _info(self, portfolio_return: float, trading_cost: float, turnover: float) -> dict:
         return {
             "portfolio_value": float(self.portfolio_value),
             "portfolio_return": float(portfolio_return),

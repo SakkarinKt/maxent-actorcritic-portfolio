@@ -1,4 +1,0 @@
-[console_scripts]
-evaluate = maxent_portfolio.cli:evaluate_main
-sweep = maxent_portfolio.cli:sweep_main
-train = maxent_portfolio.cli:train_main

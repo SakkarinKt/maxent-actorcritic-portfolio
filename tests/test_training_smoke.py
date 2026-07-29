@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 import yaml
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="CLI subprocess training is unstable under pytest on this macOS runtime")
+@pytest.mark.skipif(
+    sys.platform == "darwin", reason="CLI subprocess training is unstable under pytest on this macOS runtime"
+)
 def test_training_smoke_subprocess(tmp_path):
     config = {
         "experiment": {"name": "smoke", "output_dir": str(tmp_path / "runs"), "seed": 7},

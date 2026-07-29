@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import Dict
-
 import numpy as np
 
 
-def compute_metrics(returns: np.ndarray, turnover: np.ndarray | None = None, periods_per_year: int = 252) -> Dict[str, float]:
+def compute_metrics(
+    returns: np.ndarray, turnover: np.ndarray | None = None, periods_per_year: int = 252
+) -> dict[str, float]:
     returns = np.asarray(returns, dtype=np.float64)
     turnover = np.asarray(turnover if turnover is not None else np.zeros_like(returns), dtype=np.float64)
     if returns.size == 0:
