@@ -1,5 +1,7 @@
+# CI-friendly quick config: correlated regime-switching synthetic market,
+# simple ratio split, small budget. Used for smoke tests and sanity checks.
 experiment:
-  name: v2
+  name: synthetic
   output_dir: runs
   seed: 7
 
@@ -11,48 +13,50 @@ data:
   tickers: ["SPY", "QQQ", "TLT", "GLD"]
   train_ratio: 0.7
   val_ratio: 0.15
-  feature_columns: ["return_1d", "return_5d", "volatility_20d", "momentum_20d"]
   normalize_features: true
   synthetic:
-    periods: 1800
+    periods: 1500
     annual_drift: [0.10, 0.14, 0.04, 0.07]
     annual_volatility: [0.18, 0.24, 0.10, 0.15]
     start_price: 100.0
+    correlation: 0.4
+    regimes:
+      stay_prob: [0.98, 0.95]
+      drift_multiplier: [1.2, -1.5]
+      vol_multiplier: [0.9, 2.0]
 
 environment:
-  window_size: 40
+  window_size: 20
   transaction_cost: 0.001
-  risk_penalty: 0.01
   reward_scale: 100.0
   reward_mode: "log_return"
-  drawdown_penalty: 0.10
-  action_blend: 0.50
-  max_risky_weight: 0.65
+  random_start: true
   initial_cash: 1.0
 
 agent:
+  policy_type: gaussian_softmax
+  critic_type: twin_q
   hidden_dim: 128
   gamma: 0.99
   tau: 0.005
-  actor_lr: 0.0002
-  critic_lr: 0.0002
-  alpha_lr: 0.0002
-  batch_size: 128
-  replay_size: 200000
-  warmup_steps: 512
+  actor_lr: 0.0003
+  critic_lr: 0.0003
+  alpha_lr: 0.0003
+  batch_size: 64
+  replay_size: 100000
+  warmup_steps: 256
   updates_per_step: 1
   entropy_tuning: true
-  alpha: 0.15
-  target_entropy_scale: 0.8
+  alpha: 0.2
+  target_entropy_scale: 1.0
 
 training:
-  episodes: 15
+  episodes: 4
   max_steps_per_episode: 512
   eval_every: 1
-  checkpoint_every: 1
-  selection_metric: "sharpe"
+  checkpoint_every: 2
   device: "cpu"
   tensorboard: false
 
 benchmarks:
-  periodic_rebalance_frequency: 5
+  periodic_rebalance_frequency: 21

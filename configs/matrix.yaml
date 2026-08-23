@@ -1,0 +1,24 @@
+# Headline experiment matrix: meacd (Dirichlet + TQC) vs vanilla SAC,
+# 3 seeds x 5 walk-forward folds, identical data/env/evaluation rails.
+# Budget note: the campaign applies the pre-registered CPU cuts
+# (episodes 80->40, TQC n_critics 3->2, headline seeds 5->3). Extend by
+# widening `seeds` and rerunning — the runner resumes completed cells.
+name: headline
+base_config: configs/base.yaml
+benchmark: equal_weight_rebalanced
+variants:
+  - name: meacd
+    overrides:
+      agent: {n_critics: 2}
+      training: {episodes: 40, tensorboard: false}
+  - name: vanilla
+    overrides:
+      agent:
+        policy_type: gaussian_softmax
+        critic_type: twin_q
+        hidden_dim: 128
+        layer_norm: false
+        target_entropy_scale: 1.0
+      training: {episodes: 40, tensorboard: false}
+seeds: [0, 1, 2]
+folds: [0, 1, 2, 3, 4]

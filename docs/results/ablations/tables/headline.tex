@@ -1,0 +1,11 @@
+% Stitched out-of-sample performance (test windows concatenated per seed; mean across seeds unless noted)
+\begin{tabular}{lrrrrrrrrrrr}
+Variant & AnnRet & Vol & Sharpe (per-seed) & Ensemble Sharpe [95\% CI] & Sortino & Calmar & MaxDD & CVaR5 & AnnTurn & CostDrag & PSR \\
+\hline
+dirichlet\_twin & 4.8\% & 14.1\% & 0.40 $\pm$ 0.01 & 0.40 [-1.18, 1.88] & 0.58 & 0.36 & -13.5\% & -2.0\% & 4.2 & 0.4\% & 0.52 \\
+gaussian\_tqc & 4.8\% & 14.0\% & 0.40 $\pm$ 0.00 & 0.40 [-1.19, 1.88] & 0.58 & 0.36 & -13.4\% & -2.0\% & 4.4 & 0.5\% & 0.52 \\
+entropy\_off & 0.0\% & 27.2\% & 0.10 $\pm$ 0.18 & 0.15 [-1.44, 1.62] & 0.16 & -0.02 & -30.8\% & -3.7\% & 3.4 & 0.3\% & 0.42 \\
+offset\_2 & 5.0\% & 14.1\% & 0.42 $\pm$ 0.01 & 0.42 [-1.16, 1.89] & 0.60 & 0.37 & -13.5\% & -2.0\% & 4.5 & 0.5\% & 0.53 \\
+cost\_20bps & 4.4\% & 14.1\% & 0.38 $\pm$ 0.01 & 0.38 [-1.20, 1.86] & 0.55 & 0.33 & -13.6\% & -2.0\% & 4.5 & 0.9\% & 0.51 \\
+window\_20 & 4.8\% & 14.5\% & 0.40 $\pm$ 0.05 & 0.40 [-1.18, 1.87] & 0.58 & 0.35 & -13.9\% & -2.1\% & 5.8 & 0.6\% & 0.52 \\
+\end{tabular}

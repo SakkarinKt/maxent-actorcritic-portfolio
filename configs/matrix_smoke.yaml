@@ -1,0 +1,22 @@
+# Tiny end-to-end pipeline validation: 2 variants x 2 seeds x 1 fold with a
+# reduced training budget. Validates the runner/report stack in ~minutes.
+name: matrix_smoke
+base_config: configs/base.yaml
+benchmark: equal_weight_rebalanced
+variants:
+  - name: meacd
+    overrides:
+      agent: {hidden_dim: 64, batch_size: 64, n_quantiles: 11, warmup_steps: 128}
+      training: {episodes: 2, tensorboard: false, checkpoint_every: 2}
+  - name: vanilla
+    overrides:
+      agent:
+        policy_type: gaussian_softmax
+        critic_type: twin_q
+        hidden_dim: 64
+        layer_norm: false
+        batch_size: 64
+        warmup_steps: 128
+      training: {episodes: 2, tensorboard: false, checkpoint_every: 2}
+seeds: [0, 1]
+folds: [0]

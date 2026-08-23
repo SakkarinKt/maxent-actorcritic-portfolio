@@ -1,6 +1,12 @@
 import pandas as pd
 
-from maxent_portfolio.data import engineer_features, load_csv_prices, normalize_features, split_index
+from maxent_portfolio.data import (
+    apply_normalization,
+    engineer_features,
+    load_csv_prices,
+    normalize_features,
+    split_index,
+)
 
 
 def test_engineer_features_produces_expected_columns(sample_prices: pd.DataFrame):
@@ -27,9 +33,20 @@ def test_normalize_features_uses_train_statistics(sample_prices: pd.DataFrame):
     features, _ = engineer_features(sample_prices)
     splits = split_index(features.index, 0.6, 0.2)
 
-    normalized = normalize_features(features, splits["train"])
+    normalized, stats = normalize_features(features, splits["train"])
 
     assert normalized.loc[splits["train"]].mean().abs().max() < 1e-6
+    assert set(stats) == {"mean", "std"}
+    assert set(stats["mean"]) == set(features.columns)
+
+
+def test_apply_normalization_matches_fit(sample_prices: pd.DataFrame):
+    features, _ = engineer_features(sample_prices)
+    splits = split_index(features.index, 0.6, 0.2)
+    normalized, stats = normalize_features(features, splits["train"])
+
+    reapplied = apply_normalization(features, stats)
+    pd.testing.assert_frame_equal(normalized, reapplied)
 
 
 def test_load_csv_prices_from_wide_file(tmp_path, sample_prices: pd.DataFrame):

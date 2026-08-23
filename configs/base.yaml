@@ -1,54 +1,67 @@
+# Primary experiment config: vendored 10-ETF universe, rich features,
+# walk-forward evaluation. See data/vendored/METADATA.json for data provenance.
 experiment:
   name: base
   output_dir: runs
   seed: 7
 
 data:
-  provider: synthetic
+  provider: vendored
+  vendored_dir: data/vendored
   cache_dir: data/cache
-  start_date: "2018-01-01"
+  start_date: "2010-01-01"
   end_date: "2024-12-31"
-  tickers: ["SPY", "QQQ", "TLT", "GLD"]
-  train_ratio: 0.7
-  val_ratio: 0.15
-  feature_columns: ["return_1d", "return_5d", "volatility_20d", "momentum_20d"]
+  tickers: ["SPY", "QQQ", "IWM", "EFA", "EEM", "TLT", "IEF", "LQD", "GLD", "DBC"]
+  feature_set: rich
+  include_aux_features: true
   normalize_features: true
-  synthetic:
-    periods: 1500
-    annual_drift: [0.10, 0.14, 0.04, 0.07]
-    annual_volatility: [0.18, 0.24, 0.10, 0.15]
-    start_price: 100.0
+  walk_forward:
+    test_years: [2020, 2021, 2022, 2023, 2024]
+    val_months: 12
+    train_start: "2011-01-01"
+    embargo_days: 0
+  fold_index: 0
 
 environment:
-  window_size: 20
+  window_size: 10
   transaction_cost: 0.001
-  risk_penalty: 0.0
   reward_scale: 100.0
   reward_mode: "log_return"
+  drawdown_penalty: 0.0
+  risk_penalty_lambda: 0.0
+  random_start: true
   initial_cash: 1.0
 
 agent:
-  hidden_dim: 128
+  policy_type: dirichlet
+  critic_type: tqc
+  hidden_dim: 256
+  n_critics: 3
+  n_quantiles: 25
+  drop_per_critic: 2
+  layer_norm: true
+  min_concentration: 1.0
+  max_concentration: 10000.0
   gamma: 0.99
   tau: 0.005
   actor_lr: 0.0003
   critic_lr: 0.0003
   alpha_lr: 0.0003
-  batch_size: 64
+  batch_size: 256
   replay_size: 100000
-  warmup_steps: 256
+  warmup_steps: 512
   updates_per_step: 1
   entropy_tuning: true
   alpha: 0.2
-  target_entropy_scale: 1.0
+  target_entropy_offset: 1.0
 
 training:
-  episodes: 20
+  episodes: 80
   max_steps_per_episode: 512
   eval_every: 1
-  checkpoint_every: 1
+  checkpoint_every: 10
   device: "cpu"
-  tensorboard: false
+  tensorboard: true
 
 benchmarks:
-  periodic_rebalance_frequency: 5
+  periodic_rebalance_frequency: 21

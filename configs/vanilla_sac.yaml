@@ -1,0 +1,61 @@
+# Ablation baseline: the original Gaussian-softmax SAC with twin Q critics,
+# on the same data/env/evaluation rails as the Dirichlet+TQC variant.
+experiment:
+  name: vanilla_sac
+  output_dir: runs
+  seed: 7
+
+data:
+  provider: vendored
+  vendored_dir: data/vendored
+  cache_dir: data/cache
+  start_date: "2010-01-01"
+  end_date: "2024-12-31"
+  tickers: ["SPY", "QQQ", "IWM", "EFA", "EEM", "TLT", "IEF", "LQD", "GLD", "DBC"]
+  feature_set: rich
+  include_aux_features: true
+  normalize_features: true
+  walk_forward:
+    test_years: [2020, 2021, 2022, 2023, 2024]
+    val_months: 12
+    train_start: "2011-01-01"
+    embargo_days: 0
+  fold_index: 0
+
+environment:
+  window_size: 10
+  transaction_cost: 0.001
+  reward_scale: 100.0
+  reward_mode: "log_return"
+  drawdown_penalty: 0.0
+  risk_penalty_lambda: 0.0
+  random_start: true
+  initial_cash: 1.0
+
+agent:
+  policy_type: gaussian_softmax
+  critic_type: twin_q
+  hidden_dim: 128
+  gamma: 0.99
+  tau: 0.005
+  actor_lr: 0.0003
+  critic_lr: 0.0003
+  alpha_lr: 0.0003
+  batch_size: 256
+  replay_size: 100000
+  warmup_steps: 512
+  updates_per_step: 1
+  entropy_tuning: true
+  alpha: 0.2
+  target_entropy_scale: 1.0
+
+training:
+  episodes: 80
+  max_steps_per_episode: 512
+  eval_every: 1
+  checkpoint_every: 10
+  device: "cpu"
+  tensorboard: true
+
+benchmarks:
+  periodic_rebalance_frequency: 21

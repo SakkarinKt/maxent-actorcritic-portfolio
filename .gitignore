@@ -2,8 +2,12 @@
 __pycache__/
 .pytest_cache/
 *.pyc
+*.egg-info/
 
 runs/
+reports/
 data/cache/
+data/local/
 
+.ruff_cache/
 .DS_Store
